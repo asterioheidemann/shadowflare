@@ -16,6 +16,12 @@
 //
 // The open content pack has its own Bar sheet with the same numbering
 // (tools/art/panel.py). With neither, plain bars stand in.
+//
+// On a widescreen view (ours) the panel reaches both edges: what is left of
+// kPanelSeam goes to the left edge, the rest to the right one, and more
+// wall fills the middle. Our pack draws that wall (BarWide: 0 the wall, 1
+// an ornament for its middle); with the original's picture it is built of
+// that picture's own rows of bricks.
 
 #include <algorithm>
 #include <format>
@@ -44,6 +50,17 @@ constexpr Area kWalkButton{368, 464, 398, 473};
 constexpr Area kStatusButton{537, 420, 577, 437};
 constexpr Area kItemButton{583, 429, 636, 448};
 constexpr int kPanelTop = 412;  // every click below this is the panel's
+// For the wall in the middle of a widescreen view: stretches of plain bricks
+// in the original's picture, by screen position, and the rows built of them,
+// each begun `shift` pixels into its stretch so that no pattern shows.
+constexpr SDL_Rect kBricksA{362, 409, 138, 7}, kBricksB{361, 441, 128, 7}, kBricksC{410, 474, 90, 6};
+struct BrickRow {
+    SDL_Rect bricks;
+    int shift;
+};
+constexpr BrickRow kBrickRows[] = {{kBricksA, 0},  {kBricksB, 37}, {kBricksA, 71},  {kBricksB, 90}, {kBricksA, 20},
+                                   {kBricksB, 5}, {kBricksA, 103}, {kBricksB, 64}, {kBricksC, 0}};
+constexpr int kBricksTop = 409, kBrickStep = 8;
 
 enum Flash { kFlashStatus, kFlashItem, kFlashMenu };
 
@@ -54,9 +71,10 @@ bool Game::hasPanelArt() {
     return bar && bar->patterns.size() > 28;
 }
 
-bool Game::panelClick(int x, int y) {
-    if (!player_ || menuOpen_) return false;
-    if (rightWindowOpen() && x >= 320 && y < 416) return false;  // the item window covers the panel's top right
+bool Game::panelClick(int screenX, int y) {
+    if (!player_ || menuOpen_ || screenX < 0 || screenX >= screenWidth()) return false;
+    if (rightWindowOpen() && screenX >= rightX() + 320 && y < 416) return false;  // the item window covers the panel's top right
+    const int x = panelX(screenX);
     if (kMenuButton.has(x, y)) {
         panel_.flash[kFlashMenu] = 2;
         playSound(0x3a);  // (0x445bd0)
@@ -96,6 +114,49 @@ bool Game::panelClick(int x, int y) {
     return true;
 }
 
+// The wall between the panel's halves, `gap` wide.
+void Game::renderPanelMiddle(const SpriteBank& bar, int gap) {
+    const SpriteBank* wide = itemBank("System/Game/Pattern/BarWide");
+    if (const SpriteTexture* wall = wide ? sprites_.get(*wide, 0, false) : nullptr) {
+        for (int x = 0; x < gap; x += wall->width) {
+            const int w = std::min(wall->width, gap - x);
+            const SDL_Rect src{0, 0, w, wall->height}, dst{kPanelSeam + x, wall->originY, w, wall->height};
+            SDL_RenderCopy(renderer_, wall->texture, &src, &dst);
+        }
+        const SpriteTexture* ornament = sprites_.get(*wide, 1, false);
+        if (ornament && ornament->width + 16 <= gap) {
+            const SDL_Rect dst{kPanelSeam + (gap - ornament->width) / 2, ornament->originY, ornament->width, ornament->height};
+            SDL_RenderCopy(renderer_, ornament->texture, nullptr, &dst);
+        }
+        return;
+    }
+    // Rows of the original's bricks on its dark mortar.
+    const SDL_Rect mortar{kPanelSeam, kBricksTop, gap, kScreenHeight - kBricksTop};
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(renderer_, 8, 6, 4, 255);
+    SDL_RenderFillRect(renderer_, &mortar);
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+    for (std::size_t row = 0; row < std::size(kBrickRows); ++row) {
+        const auto& [bricks, shift] = kBrickRows[row];
+        const int top = std::min(kBricksTop + static_cast<int>(row) * kBrickStep, kScreenHeight - bricks.h);
+        for (int x = -shift; x < gap; x += bricks.w) {
+            const int from = std::max(0, -x), to = std::min(bricks.w, gap - x);
+            if (from >= to) continue;
+            const SDL_Rect piece{bricks.x + from, bricks.y, to - from, bricks.h};
+            for (const int n : {7, 8}) {  // a row may be partly in each
+                const SpriteTexture* t = sprites_.get(bar, n, false);
+                if (!t) continue;
+                const SDL_Rect whole{t->originX, t->originY, t->width, t->height};
+                SDL_Rect cut;
+                if (!SDL_IntersectRect(&piece, &whole, &cut)) continue;
+                const SDL_Rect src{cut.x - whole.x, cut.y - whole.y, cut.w, cut.h};
+                const SDL_Rect dst{kPanelSeam + x + cut.x - bricks.x, top + cut.y - bricks.y, cut.w, cut.h};
+                SDL_RenderCopy(renderer_, t->texture, &src, &dst);
+            }
+        }
+    }
+}
+
 void Game::renderPanel() {
     if (!player_ || menuOpen_) return;
     const SpriteBank* bar = hasPanelArt() ? itemBank("System/Game/Pattern/Bar") : nullptr;
@@ -125,13 +186,14 @@ void Game::renderPanel() {
         plain(kMpX, kMpTop, kGaugeWidth + 2, 10, mpWidth, {40, 70, 210, 255});
         const auto need = levels_.need(playerLevel_);
         const int exp = need > 0 ? static_cast<int>(std::min<std::int64_t>(playerExperience_ * kExpWidth / need, kExpWidth)) : 0;
-        plain(kExpX, kExpTop, kExpWidth + 2, 6, exp, {70, 120, 230, 255});
+        plain(kExpX + rightX(), kExpTop, kExpWidth + 2, 6, exp, {70, 120, 230, 255});
         drawText(renderer_, 8, kLevelY - 12, std::format("LV {}", playerLevel_), {255, 255, 255, 255});
         return;
     }
 
     auto texture = [&](int n) { return sprites_.get(*bar, n, false); };
-    // A pattern where it belongs, cut to `clip` (screen pixels) if given.
+    // A pattern where it belongs, cut to `clip` if given; both in the
+    // panel's own coordinates, and moved with the half they are in.
     auto draw = [&](int n, const SDL_Rect* clip = nullptr) {
         const SpriteTexture* t = texture(n);
         if (!t) return;
@@ -143,6 +205,7 @@ void Game::renderPanel() {
             src = {cut.x - dst.x, cut.y - dst.y, cut.w, cut.h};
             dst = cut;
         }
+        if (dst.x >= kPanelSeam) dst.x += rightX();
         SDL_RenderCopy(renderer_, t->texture, &src, &dst);
     };
     // Brightness 1500 on the exe's scale of 1000: the picture again, added at half strength.
@@ -165,8 +228,17 @@ void Game::renderPanel() {
         SDL_SetTextureBlendMode(t->texture, SDL_BLENDMODE_BLEND);
     };
 
-    draw(7);
-    draw(8);
+    if (const int gap = rightX(); gap == 0) {
+        draw(7);
+        draw(8);
+    } else {
+        const SDL_Rect left{0, 0, kPanelSeam, kScreenHeight}, right{kPanelSeam, 0, kScreenWidth - kPanelSeam, kScreenHeight};
+        for (const int n : {7, 8}) {
+            draw(n, &left);
+            draw(n, &right);
+        }
+        renderPanelMiddle(*bar, gap);
+    }
     static constexpr int kFlashPattern[3] = {18, 16, 17};
     for (int k = 0; k < 3; ++k) {
         if (panel_.flash[k] <= 0) continue;

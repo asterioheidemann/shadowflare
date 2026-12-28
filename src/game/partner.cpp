@@ -528,7 +528,7 @@ void Game::renderPartnerGauge() {
 }
 
 bool Game::partnerGaugeClick(int x, int y) {
-    if (!partner_ || x >= 112 || y < kPartnerGaugeY - 2 || y >= kPartnerGaugeY + 14) return false;
+    if (!partner_ || x < 0 || x >= 112 || y < kPartnerGaugeY - 2 || y >= kPartnerGaugeY + 14) return false;
     togglePartnerMode();
     return true;
 }

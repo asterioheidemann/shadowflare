@@ -162,16 +162,9 @@ bool Game::warpGateClick(int x, int y, bool right) {
 
 void Game::renderWarpGate() {
     if (!warpOpen_) return;
-    int mx = 0, my = 0;
-    bool held = false;
-    {
-        int wx, wy;
-        held = (SDL_GetMouseState(&wx, &wy) & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0;
-        float lx, ly;
-        SDL_RenderWindowToLogical(renderer_, wx, wy, &lx, &ly);
-        mx = static_cast<int>(lx);
-        my = static_cast<int>(ly);
-    }
+    const SDL_Point mouse = mouseAt();
+    const int mx = mouse.x, my = mouse.y;
+    const bool held = pad_.clicking || (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK) != 0;
     // The original's pictures, our pack's, or plain boxes without either.
     const SpriteBank* bank = itemBank("System/Game/Pattern/Status");
     Parts parts = kOriginalParts;
@@ -229,6 +222,15 @@ void Game::renderWarpGate() {
         uiText(x, kPageY + 1, page, kShadow);
         uiText(x - 1, kPageY, page, kLit);
     }
+}
+
+void Game::warpSpots(std::vector<SDL_Point>& spots) const {
+    const int found = static_cast<int>(warpGatesFound().size());
+    for (int row = 0; row < kPerPage && warpPage_ * kPerPage + row < found; ++row) {
+        spots.push_back({kNameX + 24, (kHoverTop + kHoverBottom) / 2 + kRowStep * row});
+    }
+    if (warpPage_ > 0) spots.push_back({kPrevButton.x + kPrevButton.w / 2, kPrevButton.y + kPrevButton.h / 2});
+    if (warpPage_ < pageCount(found) - 1) spots.push_back({kNextButton.x + kNextButton.w / 2, kNextButton.y + kNextButton.h / 2});
 }
 
 }  // namespace sf

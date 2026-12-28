@@ -41,6 +41,9 @@ std::array<std::uint8_t, 256> levels(int areaLight);
 // Ours, for the open content pack: a soft ellipse w x h, 255 at the middle
 // falling evenly to 0 at its rim, the shape of Dark.njp's.
 LightMap ellipse(int w, int h);
+// `light` stretched sideways to `width` pixels: the screen's light on a
+// widescreen view (ours).
+LightMap widened(const LightMap& light, int width);
 // The sizes of Dark.njp's parts: the screen's light, then the six lights.
 inline constexpr std::array<std::array<int, 2>, 7> kPartSizes{{{640, 420}, {90, 60}, {120, 80}, {160, 110}, {200, 130}, {240, 160}, {280, 200}}};
 

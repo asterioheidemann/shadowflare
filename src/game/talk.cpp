@@ -482,7 +482,7 @@ void Game::fontText(const SpriteBank& bank, const SpriteTexture& half, int x, in
 // Where the box goes: above the speaker, kept on screen.
 SDL_Rect Game::dialogueBox() {
     const auto& d = *dialogue_;
-    int ax = kScreenWidth / 2, ay = kScreenHeight / 2;
+    int ax = screenWidth() / 2, ay = kScreenHeight / 2;
     if (const auto* a = world_.actorById(d.speaker)) {
         worldToScreen(static_cast<int>(a->character.x), static_cast<int>(a->character.y), ax, ay);
         const SDL_FPoint at = onScreen(ax, ay - 110);
@@ -494,7 +494,7 @@ SDL_Rect Game::dialogueBox() {
     w += 24;
     const int h = static_cast<int>(d.lines.size()) * kLineHeight + 18;
     SDL_Rect r{ax - w / 2, ay - h, w, h};
-    r.x = std::clamp(r.x, 4, kScreenWidth - 4 - r.w);
+    r.x = std::clamp(r.x, 4, screenWidth() - 4 - r.w);
     r.y = std::clamp(r.y, 4, kScreenHeight - 70 - r.h);
     return r;
 }
@@ -792,18 +792,8 @@ bool Game::drawShopPicture() {
 
 void Game::renderShop() {
     if (!openShop_) return;
-    int mx = 0, my = 0;
-    if (const auto at = pointerPosition()) {
-        mx = static_cast<int>(at->x);
-        my = static_cast<int>(at->y);
-    } else {
-        int wx, wy;
-        SDL_GetMouseState(&wx, &wy);
-        float lx, ly;
-        SDL_RenderWindowToLogical(renderer_, wx, wy, &lx, &ly);
-        mx = static_cast<int>(lx);
-        my = static_cast<int>(ly);
-    }
+    const SDL_Point mouse = mouseAt();
+    const int mx = mouse.x, my = mouse.y;
     const bool picture = drawShopPicture();
     if (!picture) {
         frame(renderer_, kShopPanel, {20, 18, 26, 225}, {150, 130, 90, 255});
@@ -941,6 +931,35 @@ void Game::renderGiantStorageTabs() {
     if (!picture(0x49)) {
         frame(renderer_, kGiantClose, {40, 36, 44, 255}, {150, 130, 90, 255});
         uiText(kGiantClose.x + 9, kGiantClose.y + 2, "X", kWhite);
+    }
+}
+
+// For a controller's d-pad: the goods, or with an item in the hand every
+// place in a warehouse its middle can go; the Giant Warehouse's tabs.
+void Game::shopSpots(std::vector<SDL_Point>& spots) const {
+    if (!openShop_) return;
+    if (hand_ && storageOpen()) {
+        const int w = hand_->def->width, h = hand_->def->height;
+        for (int y = 0; y + h <= ShopStock::kHeight; ++y) {
+            for (int x = 0; x + w <= ShopStock::kWidth; ++x) {
+                spots.push_back({kShopX + x * kCell + w * kCell / 2, kShopY + y * kCell + h * kCell / 2});
+            }
+        }
+    } else if (hand_) {
+        spots.push_back({kShopX + ShopStock::kWidth * kCell / 2, kShopY + ShopStock::kHeight * kCell / 2});  // sold anywhere on it
+    } else if (const ShopStock* stock = openShop_ == kGiantStorage ? &giantStorage_[static_cast<std::size_t>(giantPage_)]
+                                        : shops_.contains(*openShop_) ? &shops_.at(*openShop_)
+                                                                      : nullptr) {
+        for (const auto& placed : stock->goods) {
+            spots.push_back({kShopX + placed.x * kCell + placed.item.def->width * kCell / 2,
+                             kShopY + placed.y * kCell + placed.item.def->height * kCell / 2});
+        }
+    }
+    if (openShop_ == kGiantStorage) {
+        for (int page = 0; page < kGiantStoragePages; ++page) {
+            if (giantPageOpen(page)) spots.push_back({kGiantTabX + page * kGiantTabStep + kGiantTabStep / 2, kGiantTabY + 12});
+        }
+        spots.push_back({kGiantClose.x + kGiantClose.w / 2, kGiantClose.y + kGiantClose.h / 2});
     }
 }
 

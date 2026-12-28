@@ -32,6 +32,7 @@
 #include "formats/binary_reader.h"
 #include "logic/progression.h"
 #include "logic/script_runner.h"
+#include "logic/pad_bindings.h"
 #include "logic/settings.h"
 #include "logic/shop.h"
 #include "audio/mixer.h"
@@ -983,6 +984,7 @@ void testMagic() {
     check(sf::Rules::ours().healthBarsOverMonsters && !sf::Rules::original().healthBarsOverMonsters,
           "health bars over monsters are ours alone");
     check(sf::Rules::ours().zoomOut && !sf::Rules::original().zoomOut, "original mode keeps the world at full size");
+    check(sf::Rules::ours().widescreen && !sf::Rules::original().widescreen, "original mode keeps the view at 640 wide");
     check(sf::Rules::ours().outlineUnderPointer && !sf::Rules::original().outlineUnderPointer,
           "original mode draws no outline around what is under the pointer");
     check(sf::Rules::ours().rightClickSells && !sf::Rules::original().rightClickSells,
@@ -1066,6 +1068,10 @@ void testLighting() {
     sf::lighting::add(untouched, glow, 2, 300);
     check(std::all_of(untouched.level.begin(), untouched.level.end(), [](std::uint8_t v) { return v == 0; }), "lights off the screen add nothing");
     const auto e = sf::lighting::ellipse(160, 110);
+    const auto stretched = sf::lighting::widened(e, 212);
+    check(stretched.width == 212 && stretched.height == 110 && stretched.at(106, 55) == e.at(80, 55) && stretched.at(0, 55) == e.at(0, 55) &&
+              stretched.at(211, 55) == e.at(159, 55),
+          "the screen's light widens from its middle to both rims");
     check(e.at(80, 55) >= 250 && e.at(0, 0) == 0 && e.at(80, 0) < 10, "our light is brightest in the middle");
 }
 
@@ -1085,6 +1091,37 @@ void testExploredMap() {
         threw = true;
     }
     check(threw, "runs longer than the map are rejected");
+}
+
+void testPadBindings() {
+    using A = sf::PadAction;
+    using B = sf::PadButton;
+    const sf::PadBindings defaults;
+    check(defaults.at(B::X, false) == A::Attack && defaults.at(B::A, true) == A::Mine && defaults.modifier() == B::LT, "a controller starts with its default buttons");
+    check(sf::PadBindings::parse(defaults.write()) == defaults, "controller buttons survive a write and a parse");
+    check(!defaults.find(A::Status), "an action can start without a button");
+
+    sf::PadBindings b;
+    check(b.assign(A::Attack, {B::A, false}) && b.at(B::A, false) == A::Attack && b.at(B::X, false) == A::Use, "two actions change places");
+    check(b.assign(A::Mine, {B::RT, false}) && b.at(B::A, true) == A::Cast, "also between a button and its second action");
+    check(b.assign(A::Status, {B::Y, false}) && !b.find(A::Companion), "an action with no button leaves the other without one");
+    sf::Settings s;
+    s.pad = b;
+    check(sf::Settings::parse(s.write()).pad == b, "changed controller buttons are kept in the options");
+
+    sf::PadBindings m;
+    check(!m.assign(A::Magic, {B::Menu, false}) && !m.assign(A::Magic, {B::LT, false}) && m == defaults, "Menu and the modifier keep a button");
+    check(!m.assign(A::Attack, {B::LT, true}) && !m.assign(A::Modifier, {B::A, true}) && !m.assign(A::Mine, {B::LT, false}) && m == defaults,
+          "the modifier is never a second action, nor has one");
+    check(m.assign(A::Modifier, {B::X, false}) && m.modifier() == B::X && m.at(B::LT, false) == A::Attack && m.at(B::X, true) == A::None &&
+              m.at(B::LT, true) == A::WeaponSet,
+          "moving the modifier takes its new button's second action to the old one");
+    check(sf::PadBindings::parse(m.write()) == m, "a moved modifier survives a write and a parse");
+
+    for (const char* bad : {"", "use", "use:q", "nonsense:a,menu:menu,modifier:lt", "use:a,attack:a,menu:menu,modifier:lt", "use:a,use:b,menu:menu,modifier:lt",
+                            "use:a,menu:menu", "use:a,modifier:lt", "menu:menu,modifier:mod+lt", "menu:menu,modifier:lt,use:mod+lt"}) {
+        check(sf::PadBindings::parse(bad) == defaults, "unsound controller buttons give the defaults");
+    }
 }
 
 void testSettings() {
@@ -1123,6 +1160,15 @@ void testSettings() {
     sf::Settings names;
     names.itemNames = true;
     check(sf::Settings::parse(names.write()).itemNames, "item names left on survive a write and a parse");
+    check(!defaults.widescreen, "widescreen is off by default");
+    sf::Settings wide;
+    wide.widescreen = true;
+    check(sf::Settings::parse(wide.write()).widescreen, "widescreen survives a write and a parse");
+    check(sf::Settings::viewWidthFor(1920, 1080, false) == 640, "the view stays 640 wide with widescreen off");
+    check(sf::Settings::viewWidthFor(1920, 1080, true) == 852, "a 16:9 screen shows 852 across");
+    check(sf::Settings::viewWidthFor(1280, 960, true) == 640 && sf::Settings::viewWidthFor(900, 1600, true) == 640,
+          "the view is never narrower than the original's");
+    check(sf::Settings::viewWidthFor(5120, 1440, true) == sf::Settings::kMaxViewWidth, "nor wider than the most");
     check(defaults.autosave, "autosave in town is on by default");
     sf::Settings noAutosave;
     noAutosave.autosave = false;
@@ -1567,6 +1613,7 @@ int main() {
     testLighting();
     testExploredMap();
     testSettings();
+    testPadBindings();
     testMagic();
     testPowerMode();
     testMines();

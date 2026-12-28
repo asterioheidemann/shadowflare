@@ -26,6 +26,16 @@ void add(LightMap& screen, const LightMap& light, int cx, int cy) {
     }
 }
 
+LightMap widened(const LightMap& light, int width) {
+    LightMap out{width, light.height, std::vector<std::uint8_t>(static_cast<std::size_t>(width) * static_cast<std::size_t>(light.height))};
+    for (int y = 0; y < light.height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            out.level[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)] = light.at(x * light.width / width, y);
+        }
+    }
+    return out;
+}
+
 std::array<std::uint8_t, 256> levels(int areaLight) {
     std::array<std::uint8_t, 256> out{};
     const int over = areaLight - 1000;

@@ -89,15 +89,37 @@ void trim(std::string& name) {
 }  // namespace
 
 std::optional<SDL_FPoint> Game::pointerPosition() const {
-    if (forcedPointer_) return forcedPointer_;
+    const auto here = [&](SDL_FPoint p) { return SDL_FPoint{p.x - static_cast<float>(placedX_), p.y}; };
+    if (forcedPointer_) return here(*forcedPointer_);
+    if (pad_.inUse) {
+        const auto p = padPointer();
+        return p ? std::optional(here(*p)) : std::nullopt;
+    }
     // Only while the mouse is over the window.
     SDL_Window* window = SDL_RenderGetWindow(renderer_);
     if (!window || SDL_GetMouseFocus() != window) return std::nullopt;
-    int mx, my;
+    return here(mouseOnScreen());
+}
+
+// The mouse in logical pixels of the whole screen. SDL_RenderWindowToLogical
+// goes by the viewport, which Placed moves, so this works it out as
+// SDL_RenderSetLogicalSize does.
+SDL_FPoint Game::mouseOnScreen() const {
+    int mx = 0, my = 0, windowW = 0, windowH = 0, w = 0, h = 0;
     SDL_GetMouseState(&mx, &my);
-    SDL_FPoint p;
-    SDL_RenderWindowToLogical(renderer_, mx, my, &p.x, &p.y);
-    return p;
+    if (SDL_Window* window = SDL_RenderGetWindow(renderer_)) SDL_GetWindowSize(window, &windowW, &windowH);
+    if (windowW <= 0 || windowH <= 0 || SDL_GetRendererOutputSize(renderer_, &w, &h) != 0 || w <= 0 || h <= 0) return {-1, -1};
+    const double scale = std::min(static_cast<double>(w) / screenWidth_, static_cast<double>(h) / kScreenHeight);
+    const double x = static_cast<double>(mx) * w / windowW - (w - screenWidth_ * scale) / 2;
+    const double y = static_cast<double>(my) * h / windowH - (h - kScreenHeight * scale) / 2;
+    return {static_cast<float>(x / scale), static_cast<float>(y / scale)};
+}
+
+SDL_Point Game::mouseAt() const {
+    if (const auto p = pointerPosition()) return {static_cast<int>(p->x), static_cast<int>(p->y)};
+    if (pad_.inUse) return {-1, -1};  // a controller is playing and nothing is pointed at
+    const SDL_FPoint p = mouseOnScreen();
+    return {static_cast<int>(p.x) - placedX_, static_cast<int>(p.y)};
 }
 
 void Game::setPointer(std::optional<SDL_FPoint> at, int onKind) {
@@ -115,7 +137,7 @@ void Game::followPointerTarget() {
         int sx, sy;
         worldToScreen(static_cast<int>(x), static_cast<int>(y), sx, sy);
         const auto [px, py] = onScreen(sx, sy - lift);
-        if (px < 0 || py < 0 || px >= kScreenWidth || py >= kPanelTop) return;
+        if (px < 0 || py < 0 || px >= screenWidth() || py >= kPanelTop) return;
         const double d = std::hypot(x - player_->x, y - player_->y);
         if (d < best) {
             best = d;
@@ -148,12 +170,11 @@ void Game::followPointerTarget() {
 // window (the item window takes the right half, status, magic, GATE, the
 // map and shops the left; 0x416fb0), and nothing else holding the screen.
 bool Game::pointerOnWorld(const SDL_FPoint& p) const {
-    if (!player_ || menuOpen_ || optionsOpen_ || newCharacter_ || dialogue_ || visual_ || missionsOpen_ || p.y >= kPanelTop) return false;
-    const bool left = showStatus_ || magicOpen_ || warpOpen_ || mapOpen_ || openShop_.has_value();
-    const bool right = rightWindowOpen();
-    if (left && right) return false;
-    if (right && p.x >= kScreenWidth / 2) return false;
-    if (left && p.x < kScreenWidth / 2) return false;
+    if (!player_ || menuOpen_ || optionsOpen_ || newCharacter_ || dialogue_ || visual_ || missionsOpen_) return false;
+    if (p.y >= kPanelTop) return false;
+    const bool left = leftWindowOpen(), right = rightWindowOpen();
+    if (right && p.x >= rightX() + kScreenWidth / 2) return false;
+    if (left && p.x < leftX() + kScreenWidth / 2) return false;
     return true;
 }
 
@@ -164,6 +185,13 @@ void Game::updateHover() {
     hoverOn_ = false;
     followPointerTarget();
     const auto p = pointerPosition();
+    if (!p && pad_.inUse) {
+        // With a controller the hero's own target is the one lit.
+        const PadTargets near = padTargets();
+        hover_ = near.shown;
+        hoverOn_ = hover_.kind >= 0;
+        return;
+    }
     if (!p || !pointerOnWorld(*p)) return;
     hoverOn_ = true;
     hover_ = clickTarget(p->x, p->y, ~0u);
@@ -294,7 +322,7 @@ void Game::renderHoverName() {
 // Ours (Rules::groundItemNames): Alt held, or L to keep them on.
 bool Game::itemNamesShown() const {
     if (!world_.rules.groundItemNames || !world_.map || world_.groundItems.empty()) return false;
-    return forceItemNames_ || settings_.itemNames || (SDL_GetModState() & KMOD_ALT) != 0;
+    return forceItemNames_ || settings_.itemNames || (SDL_GetModState() & KMOD_ALT) != 0 || padModifierHeld();
 }
 
 // Every item on screen gets a name box as the pointer's (0x40ee70), where
@@ -313,7 +341,7 @@ std::vector<Game::ItemLabel> Game::itemLabels() const {
         int sx, sy;
         worldToScreen(static_cast<int>(world_.groundItems[i].x), static_cast<int>(world_.groundItems[i].y), sx, sy);
         const SDL_FPoint at = onScreen(sx, sy);
-        if (at.x < -64 || at.x > kScreenWidth + 64 || at.y < 0 || at.y > kPanelTop + kLabelLift) continue;
+        if (at.x < -64 || at.x > screenWidth() + 64 || at.y < 0 || at.y > kPanelTop + kLabelLift) continue;
         anchors.push_back({i, at.x, at.y});
     }
     std::ranges::stable_sort(anchors, [](const Anchor& a, const Anchor& b) { return a.y > b.y; });
@@ -335,7 +363,7 @@ std::vector<Game::ItemLabel> Game::itemLabels() const {
     std::vector<ItemLabel> shown;
     for (std::size_t i = 0; i < labels.size(); ++i) {
         const LabelBox& b = boxes[i];
-        if (b.y < 0 || b.y + b.h > kPanelTop || b.x + b.w <= 0 || b.x >= kScreenWidth) continue;
+        if (b.y < 0 || b.y + b.h > kPanelTop || b.x + b.w <= 0 || b.x >= screenWidth()) continue;
         labels[i].box = b;
         shown.push_back(std::move(labels[i]));
     }
@@ -365,11 +393,20 @@ void Game::renderPointer() {
     const int pattern = identifying_ ? 1 : 0;
     const SpriteTexture* sprite = bank && static_cast<int>(bank->patterns.size()) > pattern ? sprites_.get(*bank, pattern, false) : nullptr;
     const bool ours = sprite != nullptr;
-    if (ours != pointerHidden_) {
-        SDL_ShowCursor(ours ? SDL_DISABLE : SDL_ENABLE);
-        pointerHidden_ = ours;
+    const bool hide = ours || pad_.inUse;
+    if (hide != pointerHidden_) {
+        SDL_ShowCursor(hide ? SDL_DISABLE : SDL_ENABLE);
+        pointerHidden_ = hide;
     }
     const auto p = pointerPosition();
+    if (!sprite && p && pad_.inUse) {
+        // No picture for the pointer: a plain cross.
+        const int x = static_cast<int>(p->x), y = static_cast<int>(p->y);
+        fill(renderer_, x - 6, y - 1, x + 6, y + 1, {0, 0, 0, 255});
+        fill(renderer_, x - 1, y - 6, x + 1, y + 6, {0, 0, 0, 255});
+        fill(renderer_, x - 5, y, x + 5, y, {255, 255, 255, 255});
+        fill(renderer_, x, y - 5, x, y + 5, {255, 255, 255, 255});
+    }
     if (!sprite || !p) return;
     const SDL_Rect dst{static_cast<int>(p->x) + sprite->originX, static_cast<int>(p->y) + sprite->originY, sprite->width, sprite->height};
     SDL_RenderCopy(renderer_, sprite->texture, nullptr, &dst);

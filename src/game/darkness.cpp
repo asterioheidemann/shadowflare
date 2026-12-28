@@ -43,13 +43,21 @@ void Game::renderDarkness(int camX, int camY) {
     // so the light round the hero covers as much of the map as at full
     // size, and the screen's ellipse keeps its place about the middle of
     // the view (at full size it covers 640 x 420, the panel below).
-    const int w = viewWidth(), h = viewHeight() - (kScreenHeight - lighting::kHeight);
+    // On a widescreen view the ellipse is as much wider, and the dark goes
+    // on to the bottom, beside the panel.
+    const bool wide = screenWidth() != kScreenWidth;
+    const int w = viewWidth(), above = viewHeight() - (kScreenHeight - lighting::kHeight), h = wide ? viewHeight() : above;
+    if (wide) {
+        const int across = lighting::kWidth * screenWidth() / kScreenWidth;
+        if (wideLight_.width != across) wideLight_ = lighting::widened(*screenLight, across);
+        screenLight = &wideLight_;
+    }
     LightMap light;
     if (w == lighting::kWidth && h == lighting::kHeight) {
         light = *screenLight;
     } else {
         light = LightMap{w, h, std::vector<std::uint8_t>(static_cast<std::size_t>(w) * static_cast<std::size_t>(h))};
-        lighting::add(light, *screenLight, w / 2, h / 2);
+        lighting::add(light, *screenLight, w / 2, above / 2);
     }
     auto addAt = [&](int part, double worldX, double worldY) {
         const LightMap* l = darkPart(part);

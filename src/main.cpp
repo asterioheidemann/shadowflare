@@ -37,9 +37,51 @@ struct Click {
     std::string press;  // --click <tick>:press:<key or text:...>, a key press instead
 };
 
-// A queued --press: a key by name, "text:..." typed, or the wheel.
+// A controller's event for a scripted run: "+a" and "-a" press and let go
+// of a button, "lx=-0.5" moves an axis (lx, ly, rx, ry), "remove"
+// disconnects it. Needs no controller plugged in.
+SDL_Event padPressEvent(std::string_view press) {
+    constexpr SDL_JoystickID kScripted = 1000;
+    SDL_Event e{};
+    if (press == "remove") {
+        e.type = SDL_CONTROLLERDEVICEREMOVED;
+        e.cdevice.which = kScripted;
+        return e;
+    }
+    auto axis = [&](SDL_GameControllerAxis which, double value) {
+        e.type = SDL_CONTROLLERAXISMOTION;
+        e.caxis.which = kScripted;
+        e.caxis.axis = static_cast<Uint8>(which);
+        e.caxis.value = static_cast<Sint16>(std::clamp(value, -1.0, 1.0) * 32767);
+    };
+    if (const auto equals = press.find('='); equals != std::string_view::npos) {
+        const auto which = press.substr(0, equals);
+        const double value = std::strtod(std::string(press.substr(equals + 1)).c_str(), nullptr);
+        axis(which == "lx" ? SDL_CONTROLLER_AXIS_LEFTX : which == "ly" ? SDL_CONTROLLER_AXIS_LEFTY
+             : which == "rx" ? SDL_CONTROLLER_AXIS_RIGHTX : SDL_CONTROLLER_AXIS_RIGHTY, value);
+        return e;
+    }
+    const bool down = !press.starts_with("-");
+    const auto button = sf::PadBindings::button(press.empty() ? press : press.substr(1));
+    if (!button) {
+        sf::log::warn("pad: expects +<button>, -<button>, <axis>=<value> or remove, not {}", press);
+        return e;
+    }
+    if (*button == sf::PadButton::LT || *button == sf::PadButton::RT) {
+        axis(*button == sf::PadButton::LT ? SDL_CONTROLLER_AXIS_TRIGGERLEFT : SDL_CONTROLLER_AXIS_TRIGGERRIGHT, down ? 1 : 0);
+        return e;
+    }
+    e.type = down ? SDL_CONTROLLERBUTTONDOWN : SDL_CONTROLLERBUTTONUP;
+    e.cbutton.which = kScripted;
+    e.cbutton.button = sf::Game::controllerButton(*button);
+    e.cbutton.state = down ? SDL_PRESSED : SDL_RELEASED;
+    return e;
+}
+
+// A queued --press: a key by name, "pad:..." a controller's, "text:..." typed, or the wheel.
 SDL_Event pressEvent(const std::string& press) {
     SDL_Event e{};
+    if (press.starts_with("pad:")) return padPressEvent(std::string_view(press).substr(4));
     if (press.starts_with("text:")) {
         e.type = SDL_TEXTINPUT;
         std::snprintf(e.text.text, sizeof e.text.text, "%s", press.c_str() + 5);
@@ -66,6 +108,8 @@ struct Options {
     double frameLogMs = -1;  // --frame-log: report frames slower than this
     long ticks = -1;         // run exactly this many simulation ticks, ignoring the clock
     bool showJudge = false;  // overlay the walkability grid
+    bool widescreen = false; // --widescreen: as the Settings Menu's row, for scripted runs
+    std::optional<std::pair<int, int>> window;  // --window <w>x<h>: the window's size
     bool itemNames = false;  // --item-names: the items' names shown, as with Alt held
     bool autoFight = false;  // player attacks nearby monsters by itself
     // --pointer x,y or enemy|person|item: where the pointer is (for screenshots)
@@ -358,6 +402,12 @@ Options parseArgs(int argc, char** argv) {
             options.autoFight = true;
         } else if (arg == "--show-judge") {
             options.showJudge = true;
+        } else if (arg == "--widescreen") {
+            options.widescreen = true;
+        } else if (arg == "--window" && i + 1 < argc) {
+            int w = 0, h = 0;
+            if (std::sscanf(argv[++i], "%dx%d", &w, &h) == 2 && w > 0 && h > 0) options.window.emplace(w, h);
+            else sf::log::warn("--window expects <width>x<height>");
         } else if (arg == "--item-names") {
             options.itemNames = true;
         } else if (arg == "--frames" && i + 1 < argc) {
@@ -389,7 +439,7 @@ std::filesystem::path findInstallRoot(const std::filesystem::path& root) {
 }
 
 void saveScreenshot(SDL_Renderer* renderer, const std::string& path) {
-    // Reads the whole window, which is the 640x480 view scaled up.
+    // Reads the whole window, which is the logical view scaled up.
     int w = 0, h = 0;
     if (SDL_GetRendererOutputSize(renderer, &w, &h) != 0) return;
     SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
@@ -621,7 +671,8 @@ int main(int argc, char** argv) {
     std::stable_sort(app.clicks.begin(), app.clicks.end(), [](const Click& a, const Click& b) { return a.tick < b.tick; });
     app.frameLogMs = options.frameLogMs;
     app.window = SDL_CreateWindow("ShadowFlare", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                  sf::kScreenWidth * 2, sf::kScreenHeight * 2, SDL_WINDOW_RESIZABLE);
+                                  options.window ? options.window->first : sf::kScreenWidth * 2,
+                                  options.window ? options.window->second : sf::kScreenHeight * 2, SDL_WINDOW_RESIZABLE);
     if (!app.window) {
         sf::log::error("SDL_CreateWindow failed: {}", SDL_GetError());
         SDL_Quit();
@@ -756,7 +807,11 @@ int main(int argc, char** argv) {
             SDL_free(prefs);
         }
     }
+    // Controllers are welcome but not needed. Turned on once the game is
+    // there to hear of the ones already plugged in.
+    if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) sf::log::warn("No controllers: {}", SDL_GetError());
     if (options.ourArt) app.game->setOurArt(*options.ourArt);
+    if (options.widescreen) app.game->setWidescreen(true);
     if (options.renderMaps) {
         sf::log::info("Drew {} map pictures", app.game->renderMapPictures(options.renderMapsTo));
         app.game.reset();

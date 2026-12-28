@@ -379,17 +379,11 @@ void Game::renderSaveSlot(const LoadData::Slot* slot, int index, int x, int y, i
 void Game::renderLoadData() {
     const auto& d = *loadData_;
     using S = LoadData::Step;
-    int mx = 0, my = 0;
-    {
-        int wx, wy;
-        SDL_GetMouseState(&wx, &wy);
-        float lx, ly;
-        SDL_RenderWindowToLogical(renderer_, wx, wy, &lx, &ly);
-        mx = static_cast<int>(lx);
-        my = static_cast<int>(ly);
-    }
+    const SDL_Point mouse = mouseAt();
+    const int mx = mouse.x, my = mouse.y;
     const bool art = itemBank("System/Select/Pattern/Select") != nullptr;
     const LoadData::Slot* chosen = d.slots.empty() ? nullptr : &d.slots[static_cast<std::size_t>(d.chosen)];
+    blackSides();
     newCharacterPattern(kBackground);
     newCharacterPattern(kTitle);
     if (chosen && chosen->picture) {
@@ -452,10 +446,7 @@ void Game::renderLoadData() {
     else if (d.step == S::Leaving || d.step == S::Exiting) dark = 255 * d.ticks / kFadeOutTicks;
     else dark = 255 * d.ticks / kFadeInTicks;
     if (dark > 0) {
-        SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
-        SDL_SetRenderDrawColor(renderer_, 0, 0, 0, static_cast<Uint8>(std::clamp(dark, 0, 255)));
-        SDL_Rect all{0, 0, kScreenWidth, kScreenHeight};
-        SDL_RenderFillRect(renderer_, &all);
+        shadeScreen(static_cast<Uint8>(std::clamp(dark, 0, 255)));
     }
 }
 

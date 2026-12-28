@@ -65,6 +65,8 @@ H the keyboard help, and Print Screen saves a screen shot. Esc closes the
 open window, or opens the Settings Menu: the original's options (screen
 mode, see-through player and shadows, click range and priority), original
 mode, help, and save and return to title or save and exit.
+An Xbox-style controller works too, and Controller Buttons in the Settings
+Menu changes what its buttons do (see [docs/controls.md](docs/controls.md#controller)).
 Walk onto an item to pick it up. In the inventory, click an item to
 pick it up and click again to put it in the bag or an equipment slot;
 right-click a potion to drink it; an item dropped outside the panel lands

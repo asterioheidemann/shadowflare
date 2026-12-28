@@ -347,10 +347,12 @@ void Game::tickRain() {
 void Game::renderRain() {
     if (rain_.empty()) return;
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+    // The drops fall over the original's screen, spread over a wider one.
+    const auto spread = [&](int x) { return (x + 180) * (screenWidth() + 360) / (kScreenWidth + 360) - 180; };
     for (const auto& d : rain_) {
         const double c = std::cos(d.angle), s = std::sin(d.angle);
         const double travelled = static_cast<double>(d.speed) * d.age / 100;
-        const int x0 = d.x + static_cast<int>(c * travelled), y0 = d.y - static_cast<int>(s * travelled);
+        const int x0 = spread(d.x) + static_cast<int>(c * travelled), y0 = d.y - static_cast<int>(s * travelled);
         const int x1 = x0 + static_cast<int>(c * d.length), y1 = y0 - static_cast<int>(s * d.length);
         SDL_SetRenderDrawColor(renderer_, d.r, d.g, d.b, static_cast<Uint8>(std::clamp(d.brightness, 0, 1000) * 255 / 1000));
         SDL_RenderDrawLine(renderer_, x0, y0, x1, y1);

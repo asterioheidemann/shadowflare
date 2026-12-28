@@ -174,7 +174,7 @@ void Game::closeMissions() {
 // above the bottom bar belongs to the list.
 bool Game::missionsClick(int x, int y, bool right) {
     if (!missionsOpen_) return false;
-    if (y >= kAboveBar) return false;
+    if (y >= kAboveBar && x >= 0 && x < kScreenWidth) return false;
     if (right) {
         // A right click above the bar closes the list (inferred: 0x44ad10
         // closes it on a click above y = 412, from a handler that is not
@@ -359,6 +359,16 @@ void Game::renderCompass() {
         y += 12;
         start = end + 1;
     }
+}
+
+void Game::missionSpots(std::vector<SDL_Point>& spots) const {
+    const int first = missionPage_ * kPerPage;
+    for (int m = first; m < std::min(first + kPerPage, missions_.count()); ++m) {
+        if (missionState(m) == 0) continue;
+        const SDL_Rect r = rowRect(m);
+        spots.push_back({r.x + 12, r.y + r.h / 2});
+    }
+    for (const auto& r : kPageButtons) spots.push_back({r.x + r.w / 2, r.y + r.h / 2});
 }
 
 }  // namespace sf

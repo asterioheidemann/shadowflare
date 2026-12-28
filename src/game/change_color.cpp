@@ -86,7 +86,7 @@ bool Game::changeColorEvent(const SDL_Event& event) {
     }
     if (event.type != SDL_MOUSEBUTTONDOWN) return false;
     const int x = event.button.x, y = event.button.y;
-    if (y >= kClickBottom) return false;
+    if (y >= kClickBottom && x >= 0 && x < kScreenWidth) return false;
     if (event.button.button == SDL_BUTTON_RIGHT) {
         closeChangeColor(false);  // (0x44ade0)
         return true;
@@ -147,15 +147,8 @@ void Game::renderChangeColor() {
     }
     if (c.tab == 3) c.tab = -1;
 
-    int mx = 0, my = 0;
-    {
-        int wx, wy;
-        SDL_GetMouseState(&wx, &wy);
-        float lx, ly;
-        SDL_RenderWindowToLogical(renderer_, wx, wy, &lx, &ly);
-        mx = static_cast<int>(lx);
-        my = static_cast<int>(ly);
-    }
+    const SDL_Point mouse = mouseAt();
+    const int mx = mouse.x, my = mouse.y;
     const SpriteBank* bank = itemBank("System/Game/Pattern/Status");
     Parts parts = kOriginalParts;
     if (!bank || bank->patterns.size() <= static_cast<std::size_t>(kOriginalParts.swatch)) {
@@ -221,6 +214,19 @@ void Game::renderChangeColor() {
     if (hero.frameCount() > 0) hero.setFrame(static_cast<int>(ticks_ * 30 / kTicksPerSecond) % hero.frameCount());
     hero.x = hero.y = 0;
     drawCharacter(renderer_, sprites_, hero, -kHeroX, -kHeroY);
+}
+
+void Game::colorSpots(std::vector<SDL_Point>& spots) const {
+    for (const auto& [top, bottom] : kTabRows) spots.push_back({(kTabLeft + kTabRight) / 2, (top + bottom) / 2});
+    for (int row = 0; row < 4; ++row) {
+        for (int col = 0; col < 4; ++col) {
+            spots.push_back({kSwatchX + kSwatchStepX * col + kSwatchW / 2, kSwatchY + kSwatchStepY * row + kSwatchH / 2});
+        }
+    }
+    for (int i = 0; i < 9; ++i) {
+        if (i != 4) spots.push_back({kPadX + i % 3 * kPadW + kPadW / 2, kPadY + i / 3 * kPadH + kPadH / 2});
+    }
+    for (const SDL_Rect& r : {kRestore, kOk, kCancel}) spots.push_back({r.x + r.w / 2, r.y + r.h / 2});
 }
 
 }  // namespace sf

@@ -173,15 +173,8 @@ void Game::magicWindowRelease(int x, int y) {
 
 void Game::renderMagicWindow() {
     if (!magicOpen_ || openShop_ || !player_) return;
-    int mx = 0, my = 0;
-    {
-        int wx, wy;
-        SDL_GetMouseState(&wx, &wy);
-        float lx, ly;
-        SDL_RenderWindowToLogical(renderer_, wx, wy, &lx, &ly);
-        mx = static_cast<int>(lx);
-        my = static_cast<int>(ly);
-    }
+    const SDL_Point mouse = mouseAt();
+    const int mx = mouse.x, my = mouse.y;
     const SpriteBank* bank = itemBank("System/Game/Pattern/Status");
     Parts parts = kOriginalParts;
     if (!bank || bank->patterns.size() <= 70) {
@@ -284,6 +277,18 @@ void Game::renderMagicWindow() {
     }
 
     if (dragSpell_ >= 0) draw(icons, dragSpell_ + 2, mx - 3, my - 3);
+}
+
+void Game::magicSpots(std::vector<SDL_Point>& spots) const {
+    auto middle = [&](const SDL_Rect& r) { spots.push_back({r.x + r.w / 2, r.y + r.h / 2}); };
+    for (int row = 0; row < kPerPage; ++row) {
+        const int spell = magicPage_ * kPerPage + row;
+        if (spell < kSpellCount && spells_.knows(spell)) middle(iconRect(row));
+    }
+    for (int slot = 0; slot < kSpellBarSize; ++slot) middle(barSlot(slot));
+    if (magicPage_ > 0) middle(kPrevButton);
+    if (magicPage_ < kPages - 1) middle(kNextButton);
+    spots.push_back({80, 18});  // the STATUS tab
 }
 
 }  // namespace sf

@@ -29,6 +29,7 @@
 #include "logic/loot.h"
 #include "logic/magic.h"
 #include "logic/mines.h"
+#include "logic/pad_bindings.h"
 #include "logic/partner.h"
 #include "logic/rules.h"
 #include "logic/progression.h"
@@ -82,6 +83,8 @@ struct TextureFree {
 using TexturePtr = std::unique_ptr<SDL_Texture, TextureFree>;
 
 // The original runs at 640x480; we render to that and let SDL scale it.
+// With Settings::widescreen the view is wider (Game::screenWidth); the
+// panel and the windows are still laid out for these.
 inline constexpr int kScreenWidth = 640;
 inline constexpr int kScreenHeight = 480;
 
@@ -104,6 +107,9 @@ inline constexpr SDL_Color kHoverOutline{255, 224, 140, 210};
 inline constexpr SDL_Color kQualityColors[] = {{0xe0, 0xe0, 0xe0, 255}, {0x80, 0x80, 0xc0, 255}, {0xe0, 0xc0, 0x80, 255}, {0xe0, 0x80, 0x5c, 255}};
 inline constexpr SDL_Color qualityColor(int quality) { return kQualityColors[quality < 0 || quality > 3 ? 0 : quality]; }
 inline constexpr int kBeltLeft = 357, kBeltTop = 413, kBeltBottomLeft = 405, kBeltCell = 32;
+// Where a widescreen view cuts the panel in two, between the gauges and
+// the belt: the left part goes to the left edge, the rest to the right.
+inline constexpr int kPanelSeam = 357;
 
 // For now the game is a map viewer with a walking player: it loads a level
 // from the original data and lets you walk around it.
@@ -132,6 +138,8 @@ public:
     Mixer& mixer() { return mixer_; }
 
     bool wantsQuit() const { return quit_; }
+    // SDL's number for a controller's button (not the triggers, which are axes).
+    static Uint8 controllerButton(PadButton button);
 
     // Starts walking towards a point given relative to the player on screen
     // (used for scripted smoke tests).
@@ -333,6 +341,7 @@ public:
     // Ours (Rules::autosaveInTown, the Settings Menu's AUTOSAVE IN TOWN):
     // saves when the hero comes into a town from outside it. Scripted runs
     // (tests, screenshots) do not unless they name where saves go.
+    void setWidescreen(bool on) { settings_.widescreen = on; }  // --widescreen
     void setAutosaveAllowed(bool on) { autosaveAllowed_ = on; }
     // The current hero's save, or with none chosen yet the newest one.
     bool loadGame();
@@ -450,6 +459,42 @@ private:
     const CharacterModel* heroModel(HeroSex sex);
     void placePlayer();
     void updateCamera();
+    // Ours, Settings::widescreen: the screen is as wide as the window's
+    // shape, still 480 high, and shows more of the map to each side. The
+    // full-screen menus stay in the middle, the windows of the left half go
+    // to the left edge and those of the right half to the right edge. The
+    // panel does both, cut at kPanelSeam, with more of it between. All of them keep the original's 640 x 480 coordinates;
+    // these say where on the screen those start. At 640 wide all are 0.
+    int screenWidth() const { return fullSize_ ? kScreenWidth : screenWidth_; }
+    int middleX() const { return (screenWidth() - kScreenWidth) / 2; }
+    static constexpr int leftX() { return 0; }
+    int rightX() const { return screenWidth() - kScreenWidth; }
+    // A window over the left half: status, magic, GATE, the map or a shop.
+    bool leftWindowOpen() const { return showStatus_ || magicOpen_ || warpOpen_ || mapOpen_ || openShop_.has_value(); }
+    // A point on the screen in the panel's own coordinates. Between its two
+    // halves that is the seam, where it has nothing to click.
+    int panelX(int x) const { return x < kPanelSeam ? x : std::max(kPanelSeam, x - rightX()); }
+    // Follows the window's shape and the setting, once a frame.
+    void updateScreenShape();
+    // While it lives, drawing and the pointer (pointerPosition, mouseAt)
+    // are in the coordinates of a window that starts at `x`.
+    class Placed {
+    public:
+        Placed(Game& game, int x);
+        ~Placed();
+        Placed(const Placed&) = delete;
+        Placed& operator=(const Placed&) = delete;
+
+    private:
+        void setViewport(const SDL_Rect& pixels);
+        Game& game_;
+        int was_;
+        SDL_Rect viewport_{};  // the one before, in the window's own pixels
+    };
+    // Darkens (or blacks out) the whole screen, from wherever drawing is.
+    void shadeScreen(Uint8 alpha);
+    // Black on both sides of a menu that fills the original's screen.
+    void blackSides();
     // The world's zoom (Settings::zoom, the scroll wheel): 1 draws it as
     // the original does, 0.5 at half size, showing twice as much of the
     // map each way. The panel, the windows and the pointer keep their size.
@@ -588,6 +633,7 @@ private:
     void finishGoldSplit();
     void renderGoldSplit();
     void renderItemPopup(const Item& item, int mx, int my);
+    void renderHand();  // the item held, and the box of the warehouse's under the pointer
     // The colours the item and status windows write numbers in (0x405590):
     // plain, lowered by what is worn (red) and raised by it (tan).
     enum Tone { kPlain, kLowered, kRaised };
@@ -847,7 +893,8 @@ private:
     bool partnerGaugeClick(int x, int y);
     // The game panel along the bottom of the screen (panel.cpp).
     void renderPanel();
-    bool panelClick(int x, int y);
+    void renderPanelMiddle(const SpriteBank& bar, int gap);
+    bool panelClick(int screenX, int y);  // in the whole screen's coordinates
     bool hasPanelArt();
     // The magic/attack bar (spells.cpp): where each icon is this frame.
     struct BarIcon {
@@ -1053,7 +1100,7 @@ private:
     enum class OptionsTab { Settings, Debug, Count };
     enum class OptionRow {
         ScreenMode, SeeThroughPlayer, SeeThroughShadows, Darkness, SaveImage, ClickRange, ClickSize, ClickPriority,
-        EffectVolume, MusicVolume, OriginalMode, Autosave, Art, MissionList, Map, Help, SaveAndTitle, SaveAndExit, Exit, Back,
+        EffectVolume, MusicVolume, OriginalMode, Autosave, Widescreen, Controller, Art, MissionList, Map, Help, SaveAndTitle, SaveAndExit, Exit, Back,
         // Debug tab.
         XpRate, Luck, GoldRate, UnlockGates, UnlockStorage, UnlockMagic, NoClip, InvincibleCompanion, ShowFps
     };
@@ -1081,6 +1128,7 @@ private:
     void renderFps();  // the Debug tab's frame rate, top left
     void saveSettings();
     void applyScreenMode();
+    void applyWindowShape();  // a window as wide as the view, when it is not full screen
     void takeScreenshot();
     // Closes the inventory panel or the special items window, putting a
     // held item back or dropping it.
@@ -1111,6 +1159,110 @@ private:
         std::size_t index = 0;
     };
     ClickTarget clickTarget(float screenX, float screenY, unsigned kinds) const;
+
+    // Game controllers (gamepad.cpp, docs/controls.md). In the world their
+    // buttons do what Settings::pad says; in menus they are the arrow keys,
+    // Enter and Esc; over windows they move a pointer and click with it.
+    enum class PadContext { World, Map, Keys, Window, Remap };
+    struct Pad {
+        std::map<SDL_JoystickID, SDL_GameController*> open;
+        std::optional<SDL_JoystickID> active;  // the one that last did something
+        bool inUse = false;                    // it, not the mouse or the keyboard, is playing
+        std::array<float, 4> sticks{};         // left x, y, right x, y: -1 to 1, 0 in the dead zone
+        std::array<bool, kPadButtons> down{};
+        std::array<PadAction, kPadButtons> doing{};  // what each held button was pressed for
+        // Held actions.
+        bool attack = false, use = false, run = false, modifier = false;
+        int attackTap = 0;                     // ticks a short press of attack is still remembered
+        int useTicks = 0;                      // ticks the stick is ignored for, going to what use was pressed for
+        std::optional<std::size_t> useObject;  // held down by use, in world_.control.placements
+        bool useHold = false;                  // it has no script of its own: holding it is all
+        bool walking = false;                  // walkTarget_ is the stick's
+        float faceX = 0, faceY = 1;            // the way last walked, on the screen
+        // The arrow key held (d-pad or stick), repeating.
+        SDL_Keycode arrow = 0;
+        int arrowTicks = 0;
+        bool arrowWait = false;                // the screen changed: let go before it counts again
+        PadContext context = PadContext::World;
+        // Over windows: the pointer, the click held and the windows it was put for.
+        SDL_FPoint pointer{320, 200};
+        bool clicking = false;
+        bool dragging = false;                 // a spell taken up in the magic window
+        SDL_Point clickedAt{};
+        unsigned windows = 0;
+        Uint64 movedAt = 0;                    // SDL's clock when the pointer last moved
+        bool sending = false;                  // events being handled are our own
+        int mouseTravel = 0;                   // how far the mouse went since the controller last did something
+    } pad_;
+    // What use, attack and spells go for: the nearest of each round the
+    // hero, those ahead first.
+    struct PadTargets {
+        std::optional<std::size_t> enemy;
+        ClickTarget use;    // a person, an object or an item
+        ClickTarget shown;  // the one lit
+    };
+    PadContext padContext() const;
+    bool padEvent(const SDL_Event& event);  // true when it was a controller's
+    void padButton(PadButton button, bool down);
+    void padTouched(SDL_JoystickID which);
+    void padAction(PadAction action, bool down);
+    void padArrow(SDL_Keycode key);
+    void releasePad();
+    void closePads();
+    void padDisconnected();
+    bool padModifierHeld() const { return pad_.inUse && pad_.modifier; }
+    void sendKey(SDL_Keycode key);
+    void sendClick(bool down, bool right);
+    void tickPad();
+    void padAfterHero();
+    HeroInput padHeroInput() const;
+    PadTargets padTargets() const;
+    std::optional<SDL_FPoint> padAim() const;  // where the right stick aims, on the screen
+    std::optional<SDL_FPoint> padPointer() const;
+    void padUse();
+    void padCast();
+    void padSpell(int by);
+    void padPartner(bool dash);
+    void padSwitchWindow(int by);
+    void padTypeName(SDL_Keycode key);
+    void padCountGold(SDL_Keycode key);
+    void movePadPointer();
+    void stepPadPointer(SDL_Keycode key);
+    unsigned openWindows() const;
+    void renderPadHint();
+    // The places in each open window worth pointing at, for the d-pad.
+    std::vector<SDL_Point> padSpots() const;
+    void itemSpots(std::vector<SDL_Point>& spots) const;
+    void specialSpots(std::vector<SDL_Point>& spots) const;
+    void shopSpots(std::vector<SDL_Point>& spots) const;
+    void statusSpots(std::vector<SDL_Point>& spots) const;
+    void magicSpots(std::vector<SDL_Point>& spots) const;
+    void missionSpots(std::vector<SDL_Point>& spots) const;
+    void warpSpots(std::vector<SDL_Point>& spots) const;
+    void cardSpots(std::vector<SDL_Point>& spots) const;
+    void colorSpots(std::vector<SDL_Point>& spots) const;
+
+    // The CONTROLLER BUTTONS screen (pad_remap.cpp): a drawing of a
+    // controller with what each button does, and every action below it. Pick
+    // an action, then press the button it should be on.
+    struct PadRemap {
+        int choice = 0;         // an action, then RESTORE DEFAULTS and BACK
+        bool shifted = false;   // the drawing shows the second actions
+        int listening = 0;      // ticks left to press a button for the choice
+        bool modifierDown = false;  // while listening: the next button gets it as its second action
+        std::string note;
+    };
+    std::optional<PadRemap> padRemap_;
+    TexturePtr padPicture_, padGlow_;
+    void openPadRemap();
+    void padRemapEvent(const SDL_Event& event);
+    void padRemapButton(PadButton button, bool down);
+    void padRemapKey(SDL_Keycode key);
+    void padRemapChoose(int choice);
+    void padRemapAssign(PadSlot slot);
+    void tickPadRemap();
+    void renderPadRemap();
+
     // A point within the click range of something drawn at (sx, sy).
     bool inClickRange(double dx, double dy) const;
 
@@ -1309,6 +1461,10 @@ private:
     // The pointer, its Click Range square and the name of what it is on
     // (pointer.cpp).
     std::optional<SDL_FPoint> pointerPosition() const;  // logical, none while the mouse is outside
+    // The same as whole pixels, for the windows: where the mouse last was
+    // when it is outside.
+    SDL_Point mouseAt() const;
+    SDL_FPoint mouseOnScreen() const;  // the mouse itself, wherever drawing is
     bool pointerOnWorld(const SDL_FPoint& p) const;
     void followPointerTarget();
     void updateHover();
@@ -1374,12 +1530,15 @@ private:
     std::string scenarioPictureFor_;
     std::array<std::optional<LightMap>, 7> darkParts_;
     TexturePtr darkTexture_;
+    LightMap wideLight_;  // the screen's light, widened for a widescreen view
     int darkTextureW_ = 0, darkTextureH_ = 0;
     // Zoomed out, the world is drawn at full size to this, then shrunk
     // onto the screen.
     TexturePtr worldTexture_;
     int worldTextureW_ = 0, worldTextureH_ = 0;
     bool fullSize_ = false;
+    int screenWidth_ = kScreenWidth;
+    int placedX_ = 0;  // where the window being drawn starts (Placed)
     int shotWidth_ = 0, shotHeight_ = 0;  // the view's size while the area map's picture is drawn (else 0)
 
     double cameraX_ = 0, cameraY_ = 0;  // top-left of the view, in map pixels

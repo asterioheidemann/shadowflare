@@ -207,12 +207,9 @@ void Game::renderTransportGateName() {
     worldToScreen(static_cast<int>(at->first), static_cast<int>(at->second), px, py);
     const SDL_FPoint gate = onScreen(px, py);
     const int sx = static_cast<int>(gate.x), sy = static_cast<int>(gate.y);
-    int mx, my;
-    SDL_GetMouseState(&mx, &my);
-    float lx, ly;
-    SDL_RenderWindowToLogical(renderer_, mx, my, &lx, &ly);
+    const SDL_Point mouse = mouseAt();
     const double reach = 32 * zoom();
-    if (std::abs(lx - static_cast<float>(sx)) > reach || std::abs(ly - static_cast<float>(sy)) > reach) return;
+    if (std::abs(mouse.x - sx) > reach || std::abs(mouse.y - sy) > reach) return;
     const int w = uiTextWidth(heroName_);
     const int top = sy - static_cast<int>(34 * zoom());
     const SDL_Rect box{sx - w / 2 - 4, top, w + 6, 15};

@@ -3,7 +3,8 @@
 
     python3 tools/art/panel.py <content pack folder>
 
-Writes System/Game/Pattern/Bar (.png and .sheet) with the same pattern
+Writes System/Game/Pattern/BarWide, the wall a widescreen view shows
+between the panel's halves, and System/Game/Pattern/Bar (.png and .sheet) with the same pattern
 numbers and screen positions as the original's Bar.njp, so the engine
 draws either the same way (src/game/panel.cpp lists them). Everything is
 drawn from scratch in the style of the rest of tools/art/ui.py: a wall of
@@ -276,6 +277,50 @@ def body():
     return img
 
 
+def notched_top(p, w):
+    """How opaque the wall is: from row 410, notched where two blocks meet."""
+    alpha = (ui.yy >= 10).astype(float)
+    for jx in np.where(p.height[13] < 0.5)[0]:
+        for dx, depth in ((-1, 1), (0, 2), (1, 1)):
+            if 0 <= jx + dx < w:
+                alpha[10:10 + depth, jx + dx] = 0
+    return alpha
+
+
+WIDE = 480  # the widest view, 1120, less the panel's own 640
+
+
+def middle_wall():
+    """BarWide 0: the wall alone, cut from a wider one to leave out the
+    frame a Panel has at its sides."""
+    side = 16
+    ui.canvas(WIDE + 2 * side, 80)
+    p = Panel(47)
+    wall(p)
+    a = np.asarray(p.image()).copy()
+    a[..., 3] = (notched_top(p, WIDE + 2 * side) * 255).astype(np.uint8)
+    return Image.fromarray(a[:, side:-side], "RGBA")
+
+
+def middle_ornament():
+    """BarWide 1: a slate tablet in a bronze frame, a sun with two flames."""
+    w, h = 148, 56
+    ui.canvas(w, h)
+    p = Panel(53)
+    yy, xx = ui.yy, ui.xx
+    p.sunken(2, 2, w - 2, h - 2, depth=2, rim=True, floor=SLATE * 0.75)
+    r = np.hypot(xx - w / 2, yy - h / 2)
+    a = np.arctan2(yy - h / 2, xx - w / 2)
+    p.bronze((np.abs(r - 11) < 1.3) | (r < 5), 2)
+    p.bronze((r > 14) & (r < 20) & (np.cos(a * 12) > 0.35 + 0.08 * (r - 14)), 1.5)
+    for side in (-1, 1):
+        cx = w / 2 + side * 46
+        along = (xx - cx) * side
+        flame = (np.hypot(along / 18, (yy - h / 2) / 8) < 1) & (np.abs(yy - h / 2) < 9 - 0.42 * (along + 14))
+        p.bronze(flame, 1.5)
+    return p.image()
+
+
 def xy(point):
     return point[0], point[1] - TOP
 
@@ -511,6 +556,16 @@ def main():
     sheet_file = folder / "Bar.sheet"
     sheet_file.write_text(sheet_file.read_text().replace("tools/art/ui.py", "tools/art/panel.py"))
     shrink.shrink(out / "System/Game/Pattern" / "Bar.png")
+    wall_img, ornament = middle_wall(), middle_ornament()
+    sheet = Image.new("RGBA", (WIDE, 80 + 2 + ornament.height), (0, 0, 0, 0))
+    sheet.alpha_composite(wall_img, (0, 0))
+    sheet.alpha_composite(ornament, (0, 82))
+    write_sheet(folder, "BarWide", sheet,
+                [(0, 0, WIDE, 80, 0, -TOP), (0, 82, ornament.width, ornament.height, 0, -(TOP + 17))],
+                "The panel's middle on a widescreen view: the wall, and an ornament (see src/game/panel.cpp).")
+    sheet_file = folder / "BarWide.sheet"
+    sheet_file.write_text(sheet_file.read_text().replace("tools/art/ui.py", "tools/art/panel.py"))
+    shrink.shrink(folder / "BarWide.png")
     print("wrote the game panel")
 
 

@@ -106,9 +106,75 @@ see further in the dark. The zoom is kept in `options.txt` (`zoom=`).
 Original mode keeps the world at 100% and the wheel does nothing. The
 original has nothing on the wheel, and no window here uses it.
 
+Also ours: WIDESCREEN in the Settings Menu, off by default, makes the view
+as wide as the window, between the original's 640 x 480 and 1120 x 480
+(852 x 480 on a 16:9 screen). Nothing is stretched: more of the map shows
+to each side, and the light in dark places reaches as much further
+sideways. The panel reaches both edges: the gauges stay at its left end, the
+belt and the buttons at its right end, with more wall between. The title and
+the menus stay in the middle; windows of
+the left half open at the left edge and those of the right half at the
+right edge, so with both open the hero still shows between them. In a
+window, turning it on makes the window 16:9, and turning it off 4:3. It is
+kept in `options.txt` (`widescreen=`). Original mode always has the 4:3
+view. For scripted runs, `--widescreen` turns it on and `--window <w>x<h>`
+sets the window's size; `--click` and `--pointer` then count from the left
+of the wide view.
+
 Changed from before: F9 used to load (now F11), N and P used to switch
 maps (now Page Down / Page Up only), and WASD no longer walks (S is the
 status window).
+
+## Controller
+
+Ours: the original has no controller support. Any controller SDL knows
+works (`SDL_GameController`), named here as an Xbox one, and it can be
+plugged in or out while playing. The mouse and keyboard keep working;
+whichever was used last is in charge. If the controller being played with
+goes away, the Settings Menu opens so the world waits. The code is in
+`src/game/gamepad.cpp`.
+
+The left stick walks in any direction and the right stick aims. Without
+the right stick, attacks and spells go for the nearest monster, those
+ahead of the hero first, and A for the nearest person, chest or item; the
+one it would be is lit, with its name.
+
+| Button | Alone | With LT held |
+|---|---|---|
+| A | talk, use, pick up | lay a mine |
+| X | attack (held: keep attacking; with no monster near, in place) | swap weapon sets |
+| Y | companion active / inactive | companion jumps |
+| B | run while held | companion dashes |
+| RT | cast the chosen spell, or attack | |
+| LB / RB | previous / next spell, the attack among them | |
+| Up, right, down, left | belt items 1-4 | belt items 5-8 |
+| View | items window | map |
+| Menu | Settings Menu | save |
+| Left / right stick click | switch walk / run; increased-power mode | |
+
+LT also shows the names of the items on the ground, as Alt does. Loading
+(F11) has no button, so it cannot be pressed by mistake.
+
+In menus and message boxes the d-pad or left stick chooses, A is Enter and
+B is Esc; LB and RB turn the Settings Menu's tabs. Over windows the d-pad
+jumps from thing to thing and the left stick moves the pointer freely; A
+is a left click, X a right click, B closes, and LB and RB go on to the
+next window. In the magic window A takes up a spell and A again puts it on
+the bar. With the map open the hero still walks, and the d-pad scrolls it.
+A new character's name is spelled with the d-pad.
+
+CONTROLLER BUTTONS in the Settings Menu (`src/game/pad_remap.cpp`) changes
+what the buttons do in the world. It shows a controller with each button's
+action beside it. Choose an action, then press its new button; hold LT
+first to make it that button's second action. The two actions change
+places. Status, magic, special items and the mission list start without a
+button and can be given one. The mouse works too: click an action, then a
+button on the drawing. The choices are kept in `options.txt` (`pad=`). The
+buttons in menus and windows are fixed.
+
+For scripted runs, `--press` and `--click <tick>:press:` take `pad:+a` and
+`pad:-a` (press and let go of a button), `pad:lx=-0.5` (an axis: lx, ly,
+rx, ry) and `pad:remove`.
 
 ## Missions
 
@@ -172,6 +238,8 @@ change it, Enter steps through it or does it.
 | Eff. Volume, BGM Volume | sliders from 0 (silent) to 10, as the original's. Left/Right move a step; click or drag along the bar. The music changes as it plays; effects take the new volume from the next one. Saved in options.txt. |
 | Original Mode | ours: play by the original's rules, bugs included (see `src/logic/rules.h`). Off by default; new games use this, a saved game keeps its own. |
 | Autosave in Town | ours: ON (the default) saves the game, with "Autosaved" on screen, whenever the hero comes into a town from another area: on foot, by warp gate or by Transport. It saves into the hero's own slot (the one last saved or loaded), or the first free one if the hero has never saved. A town is an area's own, the scenario Transport leads to (scenario + 0x60), so the Caravan, Sena's Small Shrine and the Tower of Ordeal's rest floors count too. The original has no autosave, so original mode turns it off and dims the row. Saved in options.txt. |
+| Widescreen | ours: ON shows more of the map to each side on a wide screen or window, OFF (the default) keeps the original's 4:3 view; see [Keys](#keys). Dimmed in original mode. |
+| Controller Buttons | ours: opens the screen that changes what a controller's buttons do (see [Controller](#controller)). |
 | Art | ours: ORIGINAL or OURS, the art the original game is drawn with; F12 swaps it too. Only shown when playing with the original files. |
 | Mission List | opens the mission list |
 | Map | opens the area map, as N does |

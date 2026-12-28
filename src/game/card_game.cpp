@@ -185,4 +185,10 @@ void Game::renderCardGame() {
     draw(cards, playerLabel, 0x1e6, 200);
 }
 
+void Game::cardSpots(std::vector<SDL_Point>& spots) const {
+    const int y = (CardGame::kButtonTop + CardGame::kButtonBottom) / 2;
+    spots.push_back({(CardGame::kHitLeft + CardGame::kHitRight) / 2, y});
+    spots.push_back({(CardGame::kStayLeft + CardGame::kStayRight) / 2, y});
+}
+
 }  // namespace sf

@@ -171,4 +171,15 @@ void Game::renderSpecialWindow(int mx, int my) {
     if (hover && !hand_) renderItemPopup(*hover, mx, my);
 }
 
+void Game::specialSpots(std::vector<SDL_Point>& spots) const {
+    for (int page = 0; page < Inventory::kSpecialPages; ++page) {
+        const SDL_Rect r = sectionRect(page);
+        for (const auto& placed : inventory_.specialPage(page)) {
+            spots.push_back({r.x + placed.x * kCell + placed.item.def->width * kCell / 2,
+                             r.y + placed.y * kCell + placed.item.def->height * kCell / 2});
+        }
+    }
+    spots.push_back({kSwitchButton.x + kSwitchButton.w / 2, kSwitchButton.y + kSwitchButton.h / 2});
+}
+
 }  // namespace sf

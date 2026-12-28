@@ -156,10 +156,7 @@ bool Game::gameOverEvent(const SDL_Event& event) {
 }
 
 void Game::renderGameOver() {
-    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 150);
-    SDL_Rect all{0, 0, kScreenWidth, kScreenHeight};
-    SDL_RenderFillRect(renderer_, &all);
+    shadeScreen(150);
     box(renderer_, kPanel, {14, 12, 18, 235}, {150, 130, 90, 255});
 
     const char* title = "GAME OVER";

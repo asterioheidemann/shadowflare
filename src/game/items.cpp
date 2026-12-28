@@ -677,7 +677,8 @@ void Game::openGoldSplit(GoldSplit::From from, int cellX, int cellY, int mouseX,
         const int i = stock.indexAt(cellX, cellY);
         if (i >= 0) amount = stock.goods[static_cast<std::size_t>(i)].item.count;
     }
-    goldSplit_ = GoldSplit{from, cellX, cellY, mouseX - 24, mouseY - 24, std::to_string(amount), true};
+    const int windowX = from == GoldSplit::From::Bag ? rightX() : leftX();
+    goldSplit_ = GoldSplit{from, cellX, cellY, windowX + mouseX - 24, mouseY - 24, std::to_string(amount), true};
     SDL_StartTextInput();
 }
 
@@ -1174,19 +1175,8 @@ void Game::renderItemPopup(const Item& item, int mx, int my) {
 }
 
 void Game::renderInventory() {
-    int mx = 0, my = 0;
-    if (const auto at = pointerPosition()) {
-        // The pointer, or where --pointer puts it.
-        mx = static_cast<int>(at->x);
-        my = static_cast<int>(at->y);
-    } else {
-        int wx, wy;
-        SDL_GetMouseState(&wx, &wy);
-        float lx, ly;
-        SDL_RenderWindowToLogical(renderer_, wx, wy, &lx, &ly);
-        mx = static_cast<int>(lx);
-        my = static_cast<int>(ly);
-    }
+    const SDL_Point mouse = mouseAt();
+    const int mx = mouse.x, my = mouse.y;
     const Item* hover = nullptr;
     if (showInventory_) {
         // The panel's picture has the slots and bag cells drawn in; without
@@ -1236,12 +1226,18 @@ void Game::renderInventory() {
         renderSpecialButton(mx, my);
         if (hover && !hand_) renderItemPopup(*hover, mx, my);
     }
+    if (specialOpen_) renderSpecialWindow(mx, my);
+}
+
+// Over the windows of both sides, so in the whole screen's coordinates.
+void Game::renderHand() {
+    const SDL_Point mouse = mouseAt();
+    const int mx = mouse.x, my = mouse.y;
     // The warehouse's item under the pointer gets the same box as the
     // bag's (0x409000, 0x4090b0 call 0x409160 as the bag does), drawn here
     // so the item window doesn't cover it.
     if (storageHover_ && !hand_ && storageOpen()) renderItemPopup(*storageHover_, mx, my);
     storageHover_ = nullptr;
-    if (specialOpen_) renderSpecialWindow(mx, my);
     if (hand_) {
         const int w = hand_->def->width * kCell, h = hand_->def->height * kCell;
         drawItemPicture(*hand_->def, {mx - w / 2, my - h / 2, w, h});
@@ -1439,8 +1435,11 @@ void Game::renderBelt() {
 
 void Game::renderHud() {
     if (menuOpen_) return;
-    if (player_) renderBelt();
-    if (player_) renderMineButton();
+    if (player_) {
+        const Placed at(*this, rightX());  // with the panel's right part
+        renderBelt();
+        renderMineButton();
+    }
     // The original shows the gold only in the item window.
     if (player_ && !showInventory_ && !hasPanelArt()) {
         drawText(renderer_, 8, kScreenHeight - 46, std::format("GOLD {}", inventory_.gold()), kGoldColor);
@@ -1454,6 +1453,38 @@ void Game::renderHud() {
             uiText(x, 36, message_, kWhite);
         } else {
             drawText(renderer_, (kScreenWidth - textWidth(message_)) / 2, 40, message_, kWhite);
+        }
+    }
+}
+
+// For a controller's d-pad: the items in the bag, or with one in the hand
+// every place its middle can go; the slots, the tabs and the belt.
+void Game::itemSpots(std::vector<SDL_Point>& spots) const {
+    if (hand_) {
+        const int w = hand_->def->width, h = hand_->def->height;
+        for (int y = 0; y + h <= Inventory::kBagHeight; ++y) {
+            for (int x = 0; x + w <= Inventory::kBagWidth; ++x) {
+                spots.push_back({kBagX + x * kCell + w * kCell / 2, kBagY + y * kCell + h * kCell / 2});
+            }
+        }
+    } else {
+        for (const auto& placed : inventory_.bag()) {
+            spots.push_back({kBagX + placed.x * kCell + placed.item.def->width * kCell / 2,
+                             kBagY + placed.y * kCell + placed.item.def->height * kCell / 2});
+        }
+    }
+    auto middle = [&](const SDL_Rect& r) { spots.push_back({r.x + r.w / 2, r.y + r.h / 2}); };
+    for (const auto& box : kSlots) middle(box.rect());
+    for (const auto& tab : kSetTabs) middle(tab.hit);
+    middle(kMineSlot);
+    if (!openShop_) {
+        middle(kTransferBox);
+        middle(kSpecialButton);
+    }
+    for (int row = 0; row < Inventory::kBeltHeight; ++row) {
+        const int left = row == 0 ? kBeltLeft : kBeltBottomLeft;
+        for (int col = 0; col < Inventory::kBeltWidth; ++col) {
+            spots.push_back({left + col * kBeltCell + kBeltCell / 2, kBeltTop + row * kBeltCell + kBeltCell / 2});
         }
     }
 }
