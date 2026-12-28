@@ -107,6 +107,9 @@ inline constexpr SDL_Color kHoverOutline{255, 224, 140, 210};
 inline constexpr SDL_Color kQualityColors[] = {{0xe0, 0xe0, 0xe0, 255}, {0x80, 0x80, 0xc0, 255}, {0xe0, 0xc0, 0x80, 255}, {0xe0, 0x80, 0x5c, 255}};
 inline constexpr SDL_Color qualityColor(int quality) { return kQualityColors[quality < 0 || quality > 3 ? 0 : quality]; }
 inline constexpr int kBeltLeft = 357, kBeltTop = 413, kBeltBottomLeft = 405, kBeltCell = 32;
+// Where a widescreen view cuts the panel in two, between the gauges and
+// the belt: the left part goes to the left edge, the rest to the right.
+inline constexpr int kPanelSeam = 346;
 
 // For now the game is a map viewer with a walking player: it loads a level
 // from the original data and lets you walk around it.
@@ -458,9 +461,9 @@ private:
     void updateCamera();
     // Ours, Settings::widescreen: the screen is as wide as the window's
     // shape, still 480 high, and shows more of the map to each side. The
-    // panel and the full-screen menus stay in the middle, the windows of
-    // the left half go to the left edge and those of the right half to the
-    // right edge. All of them keep the original's 640 x 480 coordinates;
+    // full-screen menus stay in the middle, the windows of the left half go
+    // to the left edge and those of the right half to the right edge. The
+    // panel does both, cut at kPanelSeam, with more of it between. All of them keep the original's 640 x 480 coordinates;
     // these say where on the screen those start. At 640 wide all are 0.
     int screenWidth() const { return fullSize_ ? kScreenWidth : screenWidth_; }
     int middleX() const { return (screenWidth() - kScreenWidth) / 2; }
@@ -468,9 +471,9 @@ private:
     int rightX() const { return screenWidth() - kScreenWidth; }
     // A window over the left half: status, magic, GATE, the map or a shop.
     bool leftWindowOpen() const { return showStatus_ || magicOpen_ || warpOpen_ || mapOpen_ || openShop_.has_value(); }
-    // The companion's gauge is by the panel, but in the corner of a window
-    // on the left, where those leave it room.
-    int partnerGaugeX() const { return leftWindowOpen() ? leftX() : middleX(); }
+    // A point on the screen in the panel's own coordinates. Between its two
+    // halves that is the seam, where it has nothing to click.
+    int panelX(int x) const { return x < kPanelSeam ? x : std::max(kPanelSeam, x - rightX()); }
     // Follows the window's shape and the setting, once a frame.
     void updateScreenShape();
     // While it lives, drawing and the pointer (pointerPosition, mouseAt)
@@ -890,7 +893,8 @@ private:
     bool partnerGaugeClick(int x, int y);
     // The game panel along the bottom of the screen (panel.cpp).
     void renderPanel();
-    bool panelClick(int x, int y);
+    void renderPanelMiddle(const SpriteBank& bar, int gap);
+    bool panelClick(int screenX, int y);  // in the whole screen's coordinates
     bool hasPanelArt();
     // The magic/attack bar (spells.cpp): where each icon is this frame.
     struct BarIcon {

@@ -749,7 +749,7 @@ std::vector<SDL_Point> Game::padSpots() const {
     // with the bag's, are the panel's.
     std::size_t done = 0;
     auto place = [&](int x) {
-        for (; done < spots.size(); ++done) spots[done].x += spots[done].y >= kPanelTop ? middleX() : x;
+        for (; done < spots.size(); ++done) spots[done].x += spots[done].y >= kPanelTop ? rightX() : x;
     };
     if (cardGame_.open()) {
         cardSpots(spots);

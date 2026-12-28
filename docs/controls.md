@@ -110,7 +110,9 @@ Also ours: WIDESCREEN in the Settings Menu, off by default, makes the view
 as wide as the window, between the original's 640 x 480 and 1120 x 480
 (852 x 480 on a 16:9 screen). Nothing is stretched: more of the map shows
 to each side, and the light in dark places reaches as much further
-sideways. The panel, the title and the menus stay in the middle; windows of
+sideways. The panel reaches both edges: the gauges stay at its left end, the
+belt and the buttons at its right end, with more wall between. The title and
+the menus stay in the middle; windows of
 the left half open at the left edge and those of the right half at the
 right edge, so with both open the hero still shows between them. In a
 window, turning it on makes the window 16:9, and turning it off 4:3. It is

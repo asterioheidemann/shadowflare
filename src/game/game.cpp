@@ -809,24 +809,24 @@ void Game::handleEvent(const SDL_Event& event) {
         case SDL_MOUSEBUTTONDOWN: {
             // Mouse events arrive in logical coordinates (screenWidth() x
             // 480); the panel and each side's windows have their own.
-            const int panelX = middle.button.x, leftSideX = event.button.x - leftX(), rightSideX = event.button.x - rightX();
+            const int middleSideX = middle.button.x, panelSideX = panelX(event.button.x), leftSideX = event.button.x - leftX(), rightSideX = event.button.x - rightX();
             if (event.button.button != SDL_BUTTON_LEFT && event.button.button != SDL_BUTTON_RIGHT) break;
             if (helpOpen_) {
                 helpOpen_ = false;
                 break;
             }
             if (warpGateClick(leftSideX, event.button.y, event.button.button == SDL_BUTTON_RIGHT)) break;
-            if (missionsClick(panelX, event.button.y, event.button.button == SDL_BUTTON_RIGHT)) break;
-            if (event.button.button == SDL_BUTTON_LEFT && missionHudClick(panelX, event.button.y)) break;
+            if (missionsClick(middleSideX, event.button.y, event.button.button == SDL_BUTTON_RIGHT)) break;
+            if (event.button.button == SDL_BUTTON_LEFT && missionHudClick(rightSideX, event.button.y)) break;
             if (shopClick(leftSideX, event.button.y, event.button.button == SDL_BUTTON_RIGHT)) break;
             if (statusClick(leftSideX, event.button.y)) break;
             if (magicWindowClick(leftSideX, event.button.y, event.button.button == SDL_BUTTON_RIGHT)) break;
-            if (event.button.button == SDL_BUTTON_LEFT && powerButtonClick(panelX, event.button.y)) break;
-            if (event.button.button == SDL_BUTTON_LEFT && partnerGaugeClick(event.button.x - partnerGaugeX(), event.button.y)) break;
-            if (beltClick(panelX, event.button.y, event.button.button == SDL_BUTTON_RIGHT)) break;
-            if (event.button.button == SDL_BUTTON_LEFT && mineButtonClick(panelX, event.button.y)) break;
-            if (event.button.button == SDL_BUTTON_LEFT && spellBarClick(panelX, event.button.y)) break;
-            if (event.button.button == SDL_BUTTON_LEFT && panelClick(panelX, event.button.y)) break;
+            if (event.button.button == SDL_BUTTON_LEFT && powerButtonClick(panelSideX, event.button.y)) break;
+            if (event.button.button == SDL_BUTTON_LEFT && partnerGaugeClick(leftSideX, event.button.y)) break;
+            if (beltClick(panelSideX, event.button.y, event.button.button == SDL_BUTTON_RIGHT)) break;
+            if (event.button.button == SDL_BUTTON_LEFT && mineButtonClick(panelSideX, event.button.y)) break;
+            if (event.button.button == SDL_BUTTON_LEFT && spellBarClick(middleSideX, event.button.y)) break;
+            if (event.button.button == SDL_BUTTON_LEFT && panelClick(event.button.x, event.button.y)) break;
             // Between a shop and the bag a click does nothing: the world waits.
             if (openShop_ && rightSideX < kScreenWidth / 2) break;
             if (specialWindowClick(rightSideX, event.button.y, event.button.button == SDL_BUTTON_RIGHT)) break;
@@ -1797,12 +1797,12 @@ void Game::renderMap() {
     renderItemNames();
     // The panel and the magic bar are under the windows, as the exe
     // layers them (11 and 13 below 14).
+    renderPanel();
     {
         const Placed at(*this, middleX());
-        renderPanel();
         renderSpellBar();
-        renderPowerButton();
     }
+    renderPowerButton();
     renderCompass();
     {
         const Placed at(*this, leftX());
@@ -1829,12 +1829,12 @@ void Game::renderMap() {
         const Placed at(*this, middleX());
         renderChangeColor();
         renderHud();
-        renderMissionHud();
     }
     {
-        const Placed at(*this, partnerGaugeX());
-        renderPartnerGauge();
+        const Placed at(*this, rightX());
+        renderMissionHud();
     }
+    renderPartnerGauge();
     {
         const Placed at(*this, middleX());
         renderCardGame();

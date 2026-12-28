@@ -16,6 +16,12 @@
 //
 // The open content pack has its own Bar sheet with the same numbering
 // (tools/art/panel.py). With neither, plain bars stand in.
+//
+// On a widescreen view (ours) the panel reaches both edges: what is left of
+// kPanelSeam goes to the left edge, the rest to the right one, and more
+// wall fills the middle. Our pack draws that wall (BarWide: 0 the wall, 1
+// an ornament for its middle); for the original's picture the plain strip
+// at the seam repeats, every other time mirrored so that its ends meet.
 
 #include <algorithm>
 #include <format>
@@ -44,6 +50,8 @@ constexpr Area kWalkButton{368, 464, 398, 473};
 constexpr Area kStatusButton{537, 420, 577, 437};
 constexpr Area kItemButton{583, 429, 636, 448};
 constexpr int kPanelTop = 412;  // every click below this is the panel's
+// The strip with nothing on it, between the gauges and the belt.
+constexpr int kPlainLeft = 342, kPlainRight = 356;
 
 enum Flash { kFlashStatus, kFlashItem, kFlashMenu };
 
@@ -54,9 +62,10 @@ bool Game::hasPanelArt() {
     return bar && bar->patterns.size() > 28;
 }
 
-bool Game::panelClick(int x, int y) {
-    if (!player_ || menuOpen_ || x < 0 || x >= kScreenWidth) return false;
-    if (rightWindowOpen() && x + middleX() >= rightX() + 320 && y < 416) return false;  // the item window covers the panel's top right
+bool Game::panelClick(int screenX, int y) {
+    if (!player_ || menuOpen_ || screenX < 0 || screenX >= screenWidth()) return false;
+    if (rightWindowOpen() && screenX >= rightX() + 320 && y < 416) return false;  // the item window covers the panel's top right
+    const int x = panelX(screenX);
     if (kMenuButton.has(x, y)) {
         panel_.flash[kFlashMenu] = 2;
         playSound(0x3a);  // (0x445bd0)
@@ -96,6 +105,40 @@ bool Game::panelClick(int x, int y) {
     return true;
 }
 
+// The wall between the panel's halves, `gap` wide.
+void Game::renderPanelMiddle(const SpriteBank& bar, int gap) {
+    const SpriteBank* wide = itemBank("System/Game/Pattern/BarWide");
+    if (const SpriteTexture* wall = wide ? sprites_.get(*wide, 0, false) : nullptr) {
+        for (int x = 0; x < gap; x += wall->width) {
+            const int w = std::min(wall->width, gap - x);
+            const SDL_Rect src{0, 0, w, wall->height}, dst{kPanelSeam + x, wall->originY, w, wall->height};
+            SDL_RenderCopy(renderer_, wall->texture, &src, &dst);
+        }
+        const SpriteTexture* ornament = sprites_.get(*wide, 1, false);
+        if (ornament && ornament->width + 16 <= gap) {
+            const SDL_Rect dst{kPanelSeam + (gap - ornament->width) / 2, ornament->originY, ornament->width, ornament->height};
+            SDL_RenderCopy(renderer_, ornament->texture, nullptr, &dst);
+        }
+        return;
+    }
+    // From the seam to the strip's right end, back to its left end, and so on.
+    for (const int n : {7, 8}) {
+        const SpriteTexture* t = sprites_.get(bar, n, false);
+        if (!t || t->originX > kPlainLeft || t->originX + t->width < kPlainRight) continue;
+        int from = kPanelSeam;
+        bool mirrored = false;
+        for (int x = 0; x < gap;) {
+            const int w = std::min(gap - x, mirrored ? from - kPlainLeft : kPlainRight - from);
+            const SDL_Rect src{(mirrored ? from - w : from) - t->originX, 0, w, t->height};
+            const SDL_Rect dst{kPanelSeam + x, t->originY, w, t->height};
+            SDL_RenderCopyEx(renderer_, t->texture, &src, &dst, 0, nullptr, mirrored ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
+            x += w;
+            mirrored = !mirrored;
+            from = mirrored ? kPlainRight : kPlainLeft;
+        }
+    }
+}
+
 void Game::renderPanel() {
     if (!player_ || menuOpen_) return;
     const SpriteBank* bar = hasPanelArt() ? itemBank("System/Game/Pattern/Bar") : nullptr;
@@ -125,13 +168,14 @@ void Game::renderPanel() {
         plain(kMpX, kMpTop, kGaugeWidth + 2, 10, mpWidth, {40, 70, 210, 255});
         const auto need = levels_.need(playerLevel_);
         const int exp = need > 0 ? static_cast<int>(std::min<std::int64_t>(playerExperience_ * kExpWidth / need, kExpWidth)) : 0;
-        plain(kExpX, kExpTop, kExpWidth + 2, 6, exp, {70, 120, 230, 255});
+        plain(kExpX + rightX(), kExpTop, kExpWidth + 2, 6, exp, {70, 120, 230, 255});
         drawText(renderer_, 8, kLevelY - 12, std::format("LV {}", playerLevel_), {255, 255, 255, 255});
         return;
     }
 
     auto texture = [&](int n) { return sprites_.get(*bar, n, false); };
-    // A pattern where it belongs, cut to `clip` (screen pixels) if given.
+    // A pattern where it belongs, cut to `clip` if given; both in the
+    // panel's own coordinates, and moved with the half they are in.
     auto draw = [&](int n, const SDL_Rect* clip = nullptr) {
         const SpriteTexture* t = texture(n);
         if (!t) return;
@@ -143,6 +187,7 @@ void Game::renderPanel() {
             src = {cut.x - dst.x, cut.y - dst.y, cut.w, cut.h};
             dst = cut;
         }
+        if (dst.x >= kPanelSeam) dst.x += rightX();
         SDL_RenderCopy(renderer_, t->texture, &src, &dst);
     };
     // Brightness 1500 on the exe's scale of 1000: the picture again, added at half strength.
@@ -165,8 +210,17 @@ void Game::renderPanel() {
         SDL_SetTextureBlendMode(t->texture, SDL_BLENDMODE_BLEND);
     };
 
-    draw(7);
-    draw(8);
+    if (const int gap = rightX(); gap == 0) {
+        draw(7);
+        draw(8);
+    } else {
+        const SDL_Rect left{0, 0, kPanelSeam, kScreenHeight}, right{kPanelSeam, 0, kScreenWidth - kPanelSeam, kScreenHeight};
+        for (const int n : {7, 8}) {
+            draw(n, &left);
+            draw(n, &right);
+        }
+        renderPanelMiddle(*bar, gap);
+    }
     static constexpr int kFlashPattern[3] = {18, 16, 17};
     for (int k = 0; k < 3; ++k) {
         if (panel_.flash[k] <= 0) continue;

@@ -1,0 +1,5 @@
+# Drawn by tools/art/panel.py (our own art, see content/README.md).
+# The panel's middle on a widescreen view: the wall, and an ornament (see src/game/panel.cpp).
+image=BarWide.png
+frame=0,0,480,80,0,-400
+frame=0,82,148,56,0,-417

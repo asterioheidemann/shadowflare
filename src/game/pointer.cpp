@@ -171,8 +171,7 @@ void Game::followPointerTarget() {
 // map and shops the left; 0x416fb0), and nothing else holding the screen.
 bool Game::pointerOnWorld(const SDL_FPoint& p) const {
     if (!player_ || menuOpen_ || optionsOpen_ || newCharacter_ || dialogue_ || visual_ || missionsOpen_) return false;
-    // Beside the panel a widescreen view goes on to the bottom.
-    if (p.y >= kPanelTop && p.x >= middleX() && p.x < middleX() + kScreenWidth) return false;
+    if (p.y >= kPanelTop) return false;
     const bool left = leftWindowOpen(), right = rightWindowOpen();
     if (right && p.x >= rightX() + kScreenWidth / 2) return false;
     if (left && p.x < leftX() + kScreenWidth / 2) return false;

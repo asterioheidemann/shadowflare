@@ -1435,8 +1435,11 @@ void Game::renderBelt() {
 
 void Game::renderHud() {
     if (menuOpen_) return;
-    if (player_) renderBelt();
-    if (player_) renderMineButton();
+    if (player_) {
+        const Placed at(*this, rightX());  // with the panel's right part
+        renderBelt();
+        renderMineButton();
+    }
     // The original shows the gold only in the item window.
     if (player_ && !showInventory_ && !hasPanelArt()) {
         drawText(renderer_, 8, kScreenHeight - 46, std::format("GOLD {}", inventory_.gold()), kGoldColor);
