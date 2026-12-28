@@ -20,8 +20,8 @@
 // On a widescreen view (ours) the panel reaches both edges: what is left of
 // kPanelSeam goes to the left edge, the rest to the right one, and more
 // wall fills the middle. Our pack draws that wall (BarWide: 0 the wall, 1
-// an ornament for its middle); for the original's picture the plain strip
-// at the seam repeats, every other time mirrored so that its ends meet.
+// an ornament for its middle); with the original's picture it is built of
+// that picture's own rows of bricks.
 
 #include <algorithm>
 #include <format>
@@ -50,8 +50,17 @@ constexpr Area kWalkButton{368, 464, 398, 473};
 constexpr Area kStatusButton{537, 420, 577, 437};
 constexpr Area kItemButton{583, 429, 636, 448};
 constexpr int kPanelTop = 412;  // every click below this is the panel's
-// The strip with nothing on it, between the gauges and the belt.
-constexpr int kPlainLeft = 342, kPlainRight = 356;
+// For the wall in the middle of a widescreen view: stretches of plain bricks
+// in the original's picture, by screen position, and the rows built of them,
+// each begun `shift` pixels into its stretch so that no pattern shows.
+constexpr SDL_Rect kBricksA{362, 409, 138, 7}, kBricksB{361, 441, 128, 7}, kBricksC{410, 474, 90, 6};
+struct BrickRow {
+    SDL_Rect bricks;
+    int shift;
+};
+constexpr BrickRow kBrickRows[] = {{kBricksA, 0},  {kBricksB, 37}, {kBricksA, 71},  {kBricksB, 90}, {kBricksA, 20},
+                                   {kBricksB, 5}, {kBricksA, 103}, {kBricksB, 64}, {kBricksC, 0}};
+constexpr int kBricksTop = 409, kBrickStep = 8;
 
 enum Flash { kFlashStatus, kFlashItem, kFlashMenu };
 
@@ -121,20 +130,29 @@ void Game::renderPanelMiddle(const SpriteBank& bar, int gap) {
         }
         return;
     }
-    // From the seam to the strip's right end, back to its left end, and so on.
-    for (const int n : {7, 8}) {
-        const SpriteTexture* t = sprites_.get(bar, n, false);
-        if (!t || t->originX > kPlainLeft || t->originX + t->width < kPlainRight) continue;
-        int from = kPanelSeam;
-        bool mirrored = false;
-        for (int x = 0; x < gap;) {
-            const int w = std::min(gap - x, mirrored ? from - kPlainLeft : kPlainRight - from);
-            const SDL_Rect src{(mirrored ? from - w : from) - t->originX, 0, w, t->height};
-            const SDL_Rect dst{kPanelSeam + x, t->originY, w, t->height};
-            SDL_RenderCopyEx(renderer_, t->texture, &src, &dst, 0, nullptr, mirrored ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
-            x += w;
-            mirrored = !mirrored;
-            from = mirrored ? kPlainRight : kPlainLeft;
+    // Rows of the original's bricks on its dark mortar.
+    const SDL_Rect mortar{kPanelSeam, kBricksTop, gap, kScreenHeight - kBricksTop};
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(renderer_, 8, 6, 4, 255);
+    SDL_RenderFillRect(renderer_, &mortar);
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+    for (std::size_t row = 0; row < std::size(kBrickRows); ++row) {
+        const auto& [bricks, shift] = kBrickRows[row];
+        const int top = std::min(kBricksTop + static_cast<int>(row) * kBrickStep, kScreenHeight - bricks.h);
+        for (int x = -shift; x < gap; x += bricks.w) {
+            const int from = std::max(0, -x), to = std::min(bricks.w, gap - x);
+            if (from >= to) continue;
+            const SDL_Rect piece{bricks.x + from, bricks.y, to - from, bricks.h};
+            for (const int n : {7, 8}) {  // a row may be partly in each
+                const SpriteTexture* t = sprites_.get(bar, n, false);
+                if (!t) continue;
+                const SDL_Rect whole{t->originX, t->originY, t->width, t->height};
+                SDL_Rect cut;
+                if (!SDL_IntersectRect(&piece, &whole, &cut)) continue;
+                const SDL_Rect src{cut.x - whole.x, cut.y - whole.y, cut.w, cut.h};
+                const SDL_Rect dst{kPanelSeam + x + cut.x - bricks.x, top + cut.y - bricks.y, cut.w, cut.h};
+                SDL_RenderCopy(renderer_, t->texture, &src, &dst);
+            }
         }
     }
 }

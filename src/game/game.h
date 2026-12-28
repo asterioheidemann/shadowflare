@@ -109,7 +109,7 @@ inline constexpr SDL_Color qualityColor(int quality) { return kQualityColors[qua
 inline constexpr int kBeltLeft = 357, kBeltTop = 413, kBeltBottomLeft = 405, kBeltCell = 32;
 // Where a widescreen view cuts the panel in two, between the gauges and
 // the belt: the left part goes to the left edge, the rest to the right.
-inline constexpr int kPanelSeam = 346;
+inline constexpr int kPanelSeam = 357;
 
 // For now the game is a map viewer with a walking player: it loads a level
 // from the original data and lets you walk around it.
