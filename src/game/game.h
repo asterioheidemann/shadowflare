@@ -83,6 +83,8 @@ struct TextureFree {
 using TexturePtr = std::unique_ptr<SDL_Texture, TextureFree>;
 
 // The original runs at 640x480; we render to that and let SDL scale it.
+// With Settings::widescreen the view is wider (Game::screenWidth); the
+// panel and the windows are still laid out for these.
 inline constexpr int kScreenWidth = 640;
 inline constexpr int kScreenHeight = 480;
 
@@ -336,6 +338,7 @@ public:
     // Ours (Rules::autosaveInTown, the Settings Menu's AUTOSAVE IN TOWN):
     // saves when the hero comes into a town from outside it. Scripted runs
     // (tests, screenshots) do not unless they name where saves go.
+    void setWidescreen(bool on) { settings_.widescreen = on; }  // --widescreen
     void setAutosaveAllowed(bool on) { autosaveAllowed_ = on; }
     // The current hero's save, or with none chosen yet the newest one.
     bool loadGame();
@@ -453,6 +456,42 @@ private:
     const CharacterModel* heroModel(HeroSex sex);
     void placePlayer();
     void updateCamera();
+    // Ours, Settings::widescreen: the screen is as wide as the window's
+    // shape, still 480 high, and shows more of the map to each side. The
+    // panel and the full-screen menus stay in the middle, the windows of
+    // the left half go to the left edge and those of the right half to the
+    // right edge. All of them keep the original's 640 x 480 coordinates;
+    // these say where on the screen those start. At 640 wide all are 0.
+    int screenWidth() const { return fullSize_ ? kScreenWidth : screenWidth_; }
+    int middleX() const { return (screenWidth() - kScreenWidth) / 2; }
+    static constexpr int leftX() { return 0; }
+    int rightX() const { return screenWidth() - kScreenWidth; }
+    // A window over the left half: status, magic, GATE, the map or a shop.
+    bool leftWindowOpen() const { return showStatus_ || magicOpen_ || warpOpen_ || mapOpen_ || openShop_.has_value(); }
+    // The companion's gauge is by the panel, but in the corner of a window
+    // on the left, where those leave it room.
+    int partnerGaugeX() const { return leftWindowOpen() ? leftX() : middleX(); }
+    // Follows the window's shape and the setting, once a frame.
+    void updateScreenShape();
+    // While it lives, drawing and the pointer (pointerPosition, mouseAt)
+    // are in the coordinates of a window that starts at `x`.
+    class Placed {
+    public:
+        Placed(Game& game, int x);
+        ~Placed();
+        Placed(const Placed&) = delete;
+        Placed& operator=(const Placed&) = delete;
+
+    private:
+        void setViewport(const SDL_Rect& pixels);
+        Game& game_;
+        int was_;
+        SDL_Rect viewport_{};  // the one before, in the window's own pixels
+    };
+    // Darkens (or blacks out) the whole screen, from wherever drawing is.
+    void shadeScreen(Uint8 alpha);
+    // Black on both sides of a menu that fills the original's screen.
+    void blackSides();
     // The world's zoom (Settings::zoom, the scroll wheel): 1 draws it as
     // the original does, 0.5 at half size, showing twice as much of the
     // map each way. The panel, the windows and the pointer keep their size.
@@ -591,6 +630,7 @@ private:
     void finishGoldSplit();
     void renderGoldSplit();
     void renderItemPopup(const Item& item, int mx, int my);
+    void renderHand();  // the item held, and the box of the warehouse's under the pointer
     // The colours the item and status windows write numbers in (0x405590):
     // plain, lowered by what is worn (red) and raised by it (tan).
     enum Tone { kPlain, kLowered, kRaised };
@@ -1056,7 +1096,7 @@ private:
     enum class OptionsTab { Settings, Debug, Count };
     enum class OptionRow {
         ScreenMode, SeeThroughPlayer, SeeThroughShadows, Darkness, SaveImage, ClickRange, ClickSize, ClickPriority,
-        EffectVolume, MusicVolume, OriginalMode, Autosave, Controller, Art, MissionList, Map, Help, SaveAndTitle, SaveAndExit, Exit, Back,
+        EffectVolume, MusicVolume, OriginalMode, Autosave, Widescreen, Controller, Art, MissionList, Map, Help, SaveAndTitle, SaveAndExit, Exit, Back,
         // Debug tab.
         XpRate, Luck, GoldRate, UnlockGates, UnlockStorage, UnlockMagic, NoClip, InvincibleCompanion, ShowFps
     };
@@ -1084,6 +1124,7 @@ private:
     void renderFps();  // the Debug tab's frame rate, top left
     void saveSettings();
     void applyScreenMode();
+    void applyWindowShape();  // a window as wide as the view, when it is not full screen
     void takeScreenshot();
     // Closes the inventory panel or the special items window, putting a
     // held item back or dropping it.
@@ -1419,6 +1460,7 @@ private:
     // The same as whole pixels, for the windows: where the mouse last was
     // when it is outside.
     SDL_Point mouseAt() const;
+    SDL_FPoint mouseOnScreen() const;  // the mouse itself, wherever drawing is
     bool pointerOnWorld(const SDL_FPoint& p) const;
     void followPointerTarget();
     void updateHover();
@@ -1484,12 +1526,15 @@ private:
     std::string scenarioPictureFor_;
     std::array<std::optional<LightMap>, 7> darkParts_;
     TexturePtr darkTexture_;
+    LightMap wideLight_;  // the screen's light, widened for a widescreen view
     int darkTextureW_ = 0, darkTextureH_ = 0;
     // Zoomed out, the world is drawn at full size to this, then shrunk
     // onto the screen.
     TexturePtr worldTexture_;
     int worldTextureW_ = 0, worldTextureH_ = 0;
     bool fullSize_ = false;
+    int screenWidth_ = kScreenWidth;
+    int placedX_ = 0;  // where the window being drawn starts (Placed)
     int shotWidth_ = 0, shotHeight_ = 0;  // the view's size while the area map's picture is drawn (else 0)
 
     double cameraX_ = 0, cameraY_ = 0;  // top-left of the view, in map pixels

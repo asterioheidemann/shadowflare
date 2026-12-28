@@ -282,6 +282,7 @@ void Game::renderNewCharacter() {
     using S = NewCharacter::Step;
     const SDL_Point mouse = mouseAt();
     const int mx = mouse.x, my = mouse.y;
+    blackSides();
     newCharacterPattern(kBackground);
     newCharacterPattern(kTitle);
     const bool choosing = n.step == S::Choose || n.step == S::Name;
@@ -339,10 +340,7 @@ void Game::renderNewCharacter() {
     else if (n.step == S::Leaving) dark = 255 * n.ticks / kFadeTicks;
     else dark = 255 * n.ticks / kFadeTicks;
     if (dark > 0) {
-        SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
-        SDL_SetRenderDrawColor(renderer_, 0, 0, 0, static_cast<Uint8>(std::clamp(dark, 0, 255)));
-        SDL_Rect all{0, 0, kScreenWidth, kScreenHeight};
-        SDL_RenderFillRect(renderer_, &all);
+        shadeScreen(static_cast<Uint8>(std::clamp(dark, 0, 255)));
     }
 }
 

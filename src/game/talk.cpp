@@ -482,7 +482,7 @@ void Game::fontText(const SpriteBank& bank, const SpriteTexture& half, int x, in
 // Where the box goes: above the speaker, kept on screen.
 SDL_Rect Game::dialogueBox() {
     const auto& d = *dialogue_;
-    int ax = kScreenWidth / 2, ay = kScreenHeight / 2;
+    int ax = screenWidth() / 2, ay = kScreenHeight / 2;
     if (const auto* a = world_.actorById(d.speaker)) {
         worldToScreen(static_cast<int>(a->character.x), static_cast<int>(a->character.y), ax, ay);
         const SDL_FPoint at = onScreen(ax, ay - 110);
@@ -494,7 +494,7 @@ SDL_Rect Game::dialogueBox() {
     w += 24;
     const int h = static_cast<int>(d.lines.size()) * kLineHeight + 18;
     SDL_Rect r{ax - w / 2, ay - h, w, h};
-    r.x = std::clamp(r.x, 4, kScreenWidth - 4 - r.w);
+    r.x = std::clamp(r.x, 4, screenWidth() - 4 - r.w);
     r.y = std::clamp(r.y, 4, kScreenHeight - 70 - r.h);
     return r;
 }

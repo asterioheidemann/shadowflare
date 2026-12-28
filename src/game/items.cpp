@@ -677,7 +677,8 @@ void Game::openGoldSplit(GoldSplit::From from, int cellX, int cellY, int mouseX,
         const int i = stock.indexAt(cellX, cellY);
         if (i >= 0) amount = stock.goods[static_cast<std::size_t>(i)].item.count;
     }
-    goldSplit_ = GoldSplit{from, cellX, cellY, mouseX - 24, mouseY - 24, std::to_string(amount), true};
+    const int windowX = from == GoldSplit::From::Bag ? rightX() : leftX();
+    goldSplit_ = GoldSplit{from, cellX, cellY, windowX + mouseX - 24, mouseY - 24, std::to_string(amount), true};
     SDL_StartTextInput();
 }
 
@@ -1225,12 +1226,18 @@ void Game::renderInventory() {
         renderSpecialButton(mx, my);
         if (hover && !hand_) renderItemPopup(*hover, mx, my);
     }
+    if (specialOpen_) renderSpecialWindow(mx, my);
+}
+
+// Over the windows of both sides, so in the whole screen's coordinates.
+void Game::renderHand() {
+    const SDL_Point mouse = mouseAt();
+    const int mx = mouse.x, my = mouse.y;
     // The warehouse's item under the pointer gets the same box as the
     // bag's (0x409000, 0x4090b0 call 0x409160 as the bag does), drawn here
     // so the item window doesn't cover it.
     if (storageHover_ && !hand_ && storageOpen()) renderItemPopup(*storageHover_, mx, my);
     storageHover_ = nullptr;
-    if (specialOpen_) renderSpecialWindow(mx, my);
     if (hand_) {
         const int w = hand_->def->width * kCell, h = hand_->def->height * kCell;
         drawItemPicture(*hand_->def, {mx - w / 2, my - h / 2, w, h});

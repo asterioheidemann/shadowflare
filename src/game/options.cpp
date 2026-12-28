@@ -55,7 +55,7 @@ std::vector<Game::OptionRow> Game::optionRows() const {
     std::vector<R> rows{R::ScreenMode,   R::SeeThroughPlayer, R::SeeThroughShadows, R::Darkness,
                         R::SaveImage,    R::ClickRange,       R::ClickSize,         R::ClickPriority,
                         R::EffectVolume, R::MusicVolume,      R::OriginalMode,      R::Autosave,
-                        R::Controller};
+                        R::Widescreen,   R::Controller};
     // Only with the original files and our art to draw them with.
     if (canSwapArt()) rows.push_back(R::Art);
     if (optionsInGame_) {
@@ -79,7 +79,8 @@ bool Game::optionEnabled(OptionRow row) const {
         case OptionRow::SaveAndExit: return world_.map && player_;
         case OptionRow::ClickSize: return settings_.clickRange;
         // Ours, so original mode turns it off.
-        case OptionRow::Autosave: return !originalMode();
+        case OptionRow::Autosave:
+        case OptionRow::Widescreen: return !originalMode();
         // Cheats are ours, so original mode turns them off.
         case OptionRow::XpRate:
         case OptionRow::Luck:
@@ -121,6 +122,7 @@ const char* Game::optionLabel(OptionRow row) {
         case OptionRow::MusicVolume: return "BGM VOLUME";
         case OptionRow::OriginalMode: return "ORIGINAL MODE";
         case OptionRow::Autosave: return "AUTOSAVE IN TOWN";
+        case OptionRow::Widescreen: return "WIDESCREEN";
         case OptionRow::Controller: return "CONTROLLER BUTTONS";
         case OptionRow::Art: return "ART";
         case OptionRow::MissionList: return "MISSION LIST";
@@ -164,6 +166,7 @@ std::vector<std::string> Game::optionChoices(OptionRow row, int& chosen) const {
         case OptionRow::InvincibleCompanion: return onOff(invincibleCompanion());
         case OptionRow::ShowFps: return onOff(settings_.showFps);
         case OptionRow::Autosave: return onOff(settings_.autosave && !originalMode());
+        case OptionRow::Widescreen: return onOff(settings_.widescreen && !originalMode());
         case OptionRow::Art:
             chosen = ourArt() ? 1 : 0;
             return {"ORIGINAL", "OURS"};
@@ -298,6 +301,7 @@ void Game::setSettingsFile(std::string path) {
     settings_ = Settings::parse(text.str());
     setOriginalMode(settings_.originalMode);
     setOurArt(settings_.ourArt);
+    if (settings_.widescreen) applyWindowShape();
     applyScreenMode();
     log::info("Options from {}", settingsFile_);
 }
@@ -313,6 +317,27 @@ void Game::applyScreenMode() {
     if (SDL_Window* window = SDL_RenderGetWindow(renderer_)) {
         SDL_SetWindowFullscreen(window, settings_.fullScreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
     }
+}
+
+// Turned on, the window becomes 16:9, and turned off 4:3, as high as it was
+// or as big as fits the screen. A full-screen or maximized one is left alone:
+// the view takes its shape.
+void Game::applyWindowShape() {
+#ifndef __EMSCRIPTEN__  // the page decides there
+    SDL_Window* window = SDL_RenderGetWindow(renderer_);
+    if (!window || (SDL_GetWindowFlags(window) & (SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_MAXIMIZED))) return;
+    const int across = settings_.widescreen ? 16 : 4, down = settings_.widescreen ? 9 : 3;
+    int w = 0, h = 0;
+    SDL_GetWindowSize(window, &w, &h);
+    w = h * across / down;
+    SDL_Rect room{};
+    if (const int display = SDL_GetWindowDisplayIndex(window); display >= 0 && SDL_GetDisplayUsableBounds(display, &room) == 0 && w > room.w) {
+        w = room.w;
+        h = w * down / across;
+    }
+    SDL_SetWindowSize(window, w, h);
+    SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+#endif
 }
 
 // Picks choice `index` on a row (or the slider value).
@@ -355,6 +380,11 @@ void Game::setOption(OptionRow row, int index) {
         case OptionRow::InvincibleCompanion: settings_.invincibleCompanion = index == 0; break;
         case OptionRow::ShowFps: settings_.showFps = index == 0; break;
         case OptionRow::Autosave: settings_.autosave = index == 0; break;
+        case OptionRow::Widescreen:
+            if (settings_.widescreen == (index == 0)) break;
+            settings_.widescreen = index == 0;
+            applyWindowShape();
+            break;
         case OptionRow::Art:
             settings_.ourArt = index == 1;
             setOurArt(settings_.ourArt);
@@ -599,10 +629,7 @@ void Game::renderOptions() {
         renderPadRemap();
         return;
     }
-    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 150);
-    SDL_Rect all{0, 0, kScreenWidth, kScreenHeight};
-    SDL_RenderFillRect(renderer_, &all);
+    shadeScreen(150);
     frame(renderer_, kOptionsPanel, {14, 12, 18, 235}, {150, 130, 90, 255});
 
     for (int t = 0; t < static_cast<int>(OptionsTab::Count); ++t) {

@@ -984,6 +984,7 @@ void testMagic() {
     check(sf::Rules::ours().healthBarsOverMonsters && !sf::Rules::original().healthBarsOverMonsters,
           "health bars over monsters are ours alone");
     check(sf::Rules::ours().zoomOut && !sf::Rules::original().zoomOut, "original mode keeps the world at full size");
+    check(sf::Rules::ours().widescreen && !sf::Rules::original().widescreen, "original mode keeps the view at 640 wide");
     check(sf::Rules::ours().outlineUnderPointer && !sf::Rules::original().outlineUnderPointer,
           "original mode draws no outline around what is under the pointer");
     check(sf::Rules::ours().rightClickSells && !sf::Rules::original().rightClickSells,
@@ -1067,6 +1068,10 @@ void testLighting() {
     sf::lighting::add(untouched, glow, 2, 300);
     check(std::all_of(untouched.level.begin(), untouched.level.end(), [](std::uint8_t v) { return v == 0; }), "lights off the screen add nothing");
     const auto e = sf::lighting::ellipse(160, 110);
+    const auto stretched = sf::lighting::widened(e, 212);
+    check(stretched.width == 212 && stretched.height == 110 && stretched.at(106, 55) == e.at(80, 55) && stretched.at(0, 55) == e.at(0, 55) &&
+              stretched.at(211, 55) == e.at(159, 55),
+          "the screen's light widens from its middle to both rims");
     check(e.at(80, 55) >= 250 && e.at(0, 0) == 0 && e.at(80, 0) < 10, "our light is brightest in the middle");
 }
 
@@ -1155,6 +1160,15 @@ void testSettings() {
     sf::Settings names;
     names.itemNames = true;
     check(sf::Settings::parse(names.write()).itemNames, "item names left on survive a write and a parse");
+    check(!defaults.widescreen, "widescreen is off by default");
+    sf::Settings wide;
+    wide.widescreen = true;
+    check(sf::Settings::parse(wide.write()).widescreen, "widescreen survives a write and a parse");
+    check(sf::Settings::viewWidthFor(1920, 1080, false) == 640, "the view stays 640 wide with widescreen off");
+    check(sf::Settings::viewWidthFor(1920, 1080, true) == 852, "a 16:9 screen shows 852 across");
+    check(sf::Settings::viewWidthFor(1280, 960, true) == 640 && sf::Settings::viewWidthFor(900, 1600, true) == 640,
+          "the view is never narrower than the original's");
+    check(sf::Settings::viewWidthFor(5120, 1440, true) == sf::Settings::kMaxViewWidth, "nor wider than the most");
     check(defaults.autosave, "autosave in town is on by default");
     sf::Settings noAutosave;
     noAutosave.autosave = false;

@@ -200,10 +200,7 @@ void Game::renderMenu() {
         renderTitleSmoke();
     } else {
         // Without one the world stays behind the menu, darkened.
-        SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
-        SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 170);
-        SDL_Rect all{0, 0, kScreenWidth, kScreenHeight};
-        SDL_RenderFillRect(renderer_, &all);
+        shadeScreen(170);
         const char* title = "SHADOWFLARE";
         drawText(renderer_, (kScreenWidth - textWidth(title, 6)) / 2, 110, title, kTitleColor, 6);
         const char* subtitle = "OPEN EDITION";

@@ -534,11 +534,11 @@ void Game::updateCamera() {
     if (!player_) return;
     int sx, sy;
     worldToScreen(static_cast<int>(player_->x), static_cast<int>(player_->y), sx, sy);
-    const bool left = showStatus_ || magicOpen_ || warpOpen_ || mapOpen_ || openShop_.has_value();
-    const bool right = rightWindowOpen();
-    const double w = viewWidth();
-    double centre = w / 2.0;
-    if (!missionsOpen_ && left != right) centre = right ? w / 4.0 : w * 3 / 4.0;
+    const bool left = leftWindowOpen(), right = rightWindowOpen();
+    double centre = viewWidth() / 2.0;
+    // Half of the half a window covers.
+    const double aside = kScreenWidth / zoom() / 4;
+    if (!missionsOpen_ && left != right) centre += right ? -aside : aside;
     cameraX_ = sx - centre;
     cameraY_ = sy - viewHeight() / 2.0;
 }
@@ -548,8 +548,69 @@ double Game::zoom() const {
     return std::clamp(settings_.zoom, Settings::kMinZoom, Settings::kMaxZoom) / 100.0;
 }
 
-int Game::viewWidth() const { return shotWidth_ ? shotWidth_ : static_cast<int>(std::ceil(kScreenWidth / zoom())); }
+int Game::viewWidth() const { return shotWidth_ ? shotWidth_ : static_cast<int>(std::ceil(screenWidth() / zoom())); }
 int Game::viewHeight() const { return shotHeight_ ? shotHeight_ : static_cast<int>(std::ceil(kScreenHeight / zoom())); }
+
+void Game::updateScreenShape() {
+    int w = 0, h = 0;
+    if (SDL_GetRendererOutputSize(renderer_, &w, &h) != 0) return;
+    const int width = Settings::viewWidthFor(w, h, settings_.widescreen && world_.rules.widescreen);
+    if (width == screenWidth_) return;
+    const double middle = cameraX_ + viewWidth() / 2.0;
+    screenWidth_ = width;
+    SDL_RenderSetLogicalSize(renderer_, screenWidth_, kScreenHeight);
+    cameraX_ = middle - viewWidth() / 2.0;
+    updateCamera();
+}
+
+// The viewport is set in the window's own pixels: in logical ones SDL would
+// round away where the picture starts when the window has black bars.
+Game::Placed::Placed(Game& game, int x) : game_(game), was_(game.placedX_) {
+    if (x == was_) return;
+    float sx = 1, sy = 1;
+    SDL_RenderGetScale(game_.renderer_, &sx, &sy);
+    SDL_RenderSetScale(game_.renderer_, 1, 1);
+    SDL_RenderGetViewport(game_.renderer_, &viewport_);
+    SDL_RenderSetScale(game_.renderer_, sx, sy);
+    const int width = x == 0 ? game_.screenWidth() : kScreenWidth;
+    setViewport({viewport_.x + static_cast<int>(std::lround((x - was_) * sx)), viewport_.y,
+                 static_cast<int>(std::ceil(width * sx)), viewport_.h});
+    game_.placedX_ = x;
+}
+
+Game::Placed::~Placed() {
+    if (game_.placedX_ == was_) return;
+    setViewport(viewport_);
+    game_.placedX_ = was_;
+}
+
+void Game::Placed::setViewport(const SDL_Rect& pixels) {
+    float sx = 1, sy = 1;
+    SDL_RenderGetScale(game_.renderer_, &sx, &sy);
+    SDL_RenderSetScale(game_.renderer_, 1, 1);
+    SDL_RenderSetViewport(game_.renderer_, &pixels);
+    SDL_RenderSetScale(game_.renderer_, sx, sy);
+}
+
+void Game::shadeScreen(Uint8 alpha) {
+    const Placed whole(*this, 0);
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer_, 0, 0, 0, alpha);
+    const SDL_Rect all{0, 0, screenWidth(), kScreenHeight};
+    SDL_RenderFillRect(renderer_, &all);
+}
+
+void Game::blackSides() {
+    if (middleX() == 0) return;
+    const Placed whole(*this, 0);
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
+    for (const int x : {0, middleX() + kScreenWidth}) {
+        const SDL_Rect side{x, 0, middleX(), kScreenHeight};
+        SDL_RenderFillRect(renderer_, &side);
+    }
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+}
 
 SDL_FPoint Game::onScreen(double px, double py) const {
     const double z = zoom();
@@ -591,30 +652,34 @@ void Game::handleEvent(const SDL_Event& event) {
     const DeliverAfter deliver{*this};
     if (padEvent(event)) return;
     if (goldSplitEvent(event)) return;
+    // The mouse as what stays in the middle of the screen knows it.
+    SDL_Event middle = event;
+    if (event.type == SDL_MOUSEMOTION) middle.motion.x -= middleX();
+    if (event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP) middle.button.x -= middleX();
     if (optionsOpen_) {
-        optionsEvent(event);
+        optionsEvent(middle);
         return;
     }
     if (newCharacter_) {
-        newCharacterEvent(event);
+        newCharacterEvent(middle);
         return;
     }
     if (loadData_) {
-        loadDataEvent(event);
+        loadDataEvent(middle);
         return;
     }
     if (menuOpen_) {
-        menuEvent(event);
+        menuEvent(middle);
         return;
     }
-    if (gameOverEvent(event)) return;
+    if (gameOverEvent(middle)) return;
     if (visual_ && visualEvent(event)) return;
     if (dialogue_ && event.type != SDL_QUIT) {
         dialogueEvent(event);
         return;
     }
-    if (cardGameEvent(event)) return;
-    if (changeColorEvent(event)) return;
+    if (cardGameEvent(middle)) return;
+    if (changeColorEvent(middle)) return;
     // The open map takes the arrow keys and Enter, held keys repeating.
     if (event.type == SDL_KEYDOWN && mapOpen_ && areaMapKey(event.key.keysym.sym)) return;
     switch (event.type) {
@@ -741,34 +806,38 @@ void Game::handleEvent(const SDL_Event& event) {
                 default: break;
             }
             break;
-        case SDL_MOUSEBUTTONDOWN:
-            // Mouse events arrive in logical (640x480) coordinates.
+        case SDL_MOUSEBUTTONDOWN: {
+            // Mouse events arrive in logical coordinates (screenWidth() x
+            // 480); the panel and each side's windows have their own.
+            const int panelX = middle.button.x, leftSideX = event.button.x - leftX(), rightSideX = event.button.x - rightX();
             if (event.button.button != SDL_BUTTON_LEFT && event.button.button != SDL_BUTTON_RIGHT) break;
             if (helpOpen_) {
                 helpOpen_ = false;
                 break;
             }
-            if (warpGateClick(event.button.x, event.button.y, event.button.button == SDL_BUTTON_RIGHT)) break;
-            if (missionsClick(event.button.x, event.button.y, event.button.button == SDL_BUTTON_RIGHT)) break;
-            if (event.button.button == SDL_BUTTON_LEFT && missionHudClick(event.button.x, event.button.y)) break;
-            if (shopClick(event.button.x, event.button.y, event.button.button == SDL_BUTTON_RIGHT)) break;
-            if (statusClick(event.button.x, event.button.y)) break;
-            if (magicWindowClick(event.button.x, event.button.y, event.button.button == SDL_BUTTON_RIGHT)) break;
-            if (event.button.button == SDL_BUTTON_LEFT && powerButtonClick(event.button.x, event.button.y)) break;
-            if (event.button.button == SDL_BUTTON_LEFT && partnerGaugeClick(event.button.x, event.button.y)) break;
-            if (beltClick(event.button.x, event.button.y, event.button.button == SDL_BUTTON_RIGHT)) break;
-            if (event.button.button == SDL_BUTTON_LEFT && mineButtonClick(event.button.x, event.button.y)) break;
-            if (event.button.button == SDL_BUTTON_LEFT && spellBarClick(event.button.x, event.button.y)) break;
-            if (event.button.button == SDL_BUTTON_LEFT && panelClick(event.button.x, event.button.y)) break;
-            if (specialWindowClick(event.button.x, event.button.y, event.button.button == SDL_BUTTON_RIGHT)) break;
-            if (inventoryClick(event.button.x, event.button.y, event.button.button == SDL_BUTTON_RIGHT)) break;
+            if (warpGateClick(leftSideX, event.button.y, event.button.button == SDL_BUTTON_RIGHT)) break;
+            if (missionsClick(panelX, event.button.y, event.button.button == SDL_BUTTON_RIGHT)) break;
+            if (event.button.button == SDL_BUTTON_LEFT && missionHudClick(panelX, event.button.y)) break;
+            if (shopClick(leftSideX, event.button.y, event.button.button == SDL_BUTTON_RIGHT)) break;
+            if (statusClick(leftSideX, event.button.y)) break;
+            if (magicWindowClick(leftSideX, event.button.y, event.button.button == SDL_BUTTON_RIGHT)) break;
+            if (event.button.button == SDL_BUTTON_LEFT && powerButtonClick(panelX, event.button.y)) break;
+            if (event.button.button == SDL_BUTTON_LEFT && partnerGaugeClick(event.button.x - partnerGaugeX(), event.button.y)) break;
+            if (beltClick(panelX, event.button.y, event.button.button == SDL_BUTTON_RIGHT)) break;
+            if (event.button.button == SDL_BUTTON_LEFT && mineButtonClick(panelX, event.button.y)) break;
+            if (event.button.button == SDL_BUTTON_LEFT && spellBarClick(panelX, event.button.y)) break;
+            if (event.button.button == SDL_BUTTON_LEFT && panelClick(panelX, event.button.y)) break;
+            // Between a shop and the bag a click does nothing: the world waits.
+            if (openShop_ && rightSideX < kScreenWidth / 2) break;
+            if (specialWindowClick(rightSideX, event.button.y, event.button.button == SDL_BUTTON_RIGHT)) break;
+            if (inventoryClick(rightSideX, event.button.y, event.button.button == SDL_BUTTON_RIGHT)) break;
             // While Identify waits for an item, the right button calls it
             // off (0x445a40) and casts nothing.
             if (identifying_ && event.button.button == SDL_BUTTON_RIGHT) {
                 applyItemRequest(ItemRequest::of(ItemRequest::Kind::CancelIdentify));
                 break;
             }
-            if (areaMapClick(event.button.x, event.button.y, event.button.button == SDL_BUTTON_RIGHT)) break;
+            if (areaMapClick(leftSideX, event.button.y, event.button.button == SDL_BUTTON_RIGHT)) break;
             // Tab and a click give the companion an order.
             if (SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_TAB] &&
                 partnerOrder(static_cast<float>(event.button.x), static_cast<float>(event.button.y), event.button.button == SDL_BUTTON_RIGHT)) {
@@ -816,10 +885,11 @@ void Game::handleEvent(const SDL_Event& event) {
                 }
             }
             break;
+        }
         case SDL_MOUSEBUTTONUP:
             if (event.button.button == SDL_BUTTON_LEFT) {
                 mouseHeld_ = false;
-                magicWindowRelease(event.button.x, event.button.y);
+                magicWindowRelease(event.button.x - leftX(), event.button.y);
             }
             break;
         default: break;
@@ -1075,9 +1145,9 @@ HeroInput Game::sampleHeroInput() const {
         lx = at->x;
         ly = at->y;
     } else {
-        int mx, my;
-        SDL_GetMouseState(&mx, &my);
-        SDL_RenderWindowToLogical(renderer_, mx, my, &lx, &ly);
+        const SDL_Point mouse = mouseAt();
+        lx = static_cast<float>(mouse.x);
+        ly = static_cast<float>(mouse.y);
     }
     const auto target = clickTarget(lx, ly, (1u << Settings::kEnemy) | (1u << Settings::kItem));
     if (target.kind == Settings::kEnemy) in.aim = HeroInput::Aim::Enemy;
@@ -1516,27 +1586,34 @@ void Game::hurtPlayer(int damage, bool magic, Actor* attacker, bool flinch) {
 }
 
 void Game::render(double interpolation) {
+    updateScreenShape();
     movePadPointer();
     deliverEvents();  // anything from outside a tick or event (the command line's set-up)
     hoverOn_ = false;
     if (visual_ && !menuOpen_ && !optionsOpen_) {
         // A story picture covers the game while it shows (0x417bd0).
+        const Placed at(*this, middleX());
         renderVisual();
     } else if (world_.map) {
         renderMap();
     } else {
         renderPlaceholder(interpolation);
     }
+    // The menus and the hint, in the middle.
+    const auto inTheMiddle = [&](auto&& draw) {
+        const Placed at(*this, middleX());
+        draw();
+    };
     if (optionsOpen_) {
-        renderOptions();
+        inTheMiddle([&] { renderOptions(); });
     } else if (newCharacter_) {
-        renderNewCharacter();
+        inTheMiddle([&] { renderNewCharacter(); });
     } else if (loadData_) {
-        renderLoadData();
+        inTheMiddle([&] { renderLoadData(); });
     } else if (menuOpen_) {
-        renderMenu();
+        inTheMiddle([&] { renderMenu(); });
     } else if (gameOverOpen_) {
-        renderGameOver();
+        inTheMiddle([&] { renderGameOver(); });
     }
     // The name under the pointer is over the windows (layer 17) and in a
     // screenshot; the frame (0x41e4f0) saves that before it draws the
@@ -1546,7 +1623,7 @@ void Game::render(double interpolation) {
     renderFps();
     if (screenshotPending_) takeScreenshot();
     if (hovering) renderClickSquare();
-    renderPadHint();
+    inTheMiddle([&] { renderPadHint(); });
     renderPointer();
     SDL_RenderPresent(renderer_);
 }
@@ -1720,24 +1797,50 @@ void Game::renderMap() {
     renderItemNames();
     // The panel and the magic bar are under the windows, as the exe
     // layers them (11 and 13 below 14).
-    renderPanel();
-    renderSpellBar();
-    renderPowerButton();
+    {
+        const Placed at(*this, middleX());
+        renderPanel();
+        renderSpellBar();
+        renderPowerButton();
+    }
     renderCompass();
-    renderShop();
-    renderStatus();
-    renderMagicWindow();
-    renderInventory();
+    {
+        const Placed at(*this, leftX());
+        renderShop();
+        renderStatus();
+        renderMagicWindow();
+    }
+    {
+        const Placed at(*this, rightX());
+        renderInventory();
+    }
+    renderHand();
     renderGoldSplit();
-    renderMissions();
-    renderAreaMap();
-    renderWarpGate();
-    renderChangeColor();
-    renderHud();
-    renderMissionHud();
-    renderPartnerGauge();
-    renderCardGame();
+    {
+        const Placed at(*this, middleX());
+        renderMissions();
+    }
+    {
+        const Placed at(*this, leftX());
+        renderAreaMap();
+        renderWarpGate();
+    }
+    {
+        const Placed at(*this, middleX());
+        renderChangeColor();
+        renderHud();
+        renderMissionHud();
+    }
+    {
+        const Placed at(*this, partnerGaugeX());
+        renderPartnerGauge();
+    }
+    {
+        const Placed at(*this, middleX());
+        renderCardGame();
+    }
     renderDialogue();
+    const Placed at(*this, middleX());
     renderHelp();
 }
 

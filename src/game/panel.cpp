@@ -55,8 +55,8 @@ bool Game::hasPanelArt() {
 }
 
 bool Game::panelClick(int x, int y) {
-    if (!player_ || menuOpen_) return false;
-    if (rightWindowOpen() && x >= 320 && y < 416) return false;  // the item window covers the panel's top right
+    if (!player_ || menuOpen_ || x < 0 || x >= kScreenWidth) return false;
+    if (rightWindowOpen() && x + middleX() >= rightX() + 320 && y < 416) return false;  // the item window covers the panel's top right
     if (kMenuButton.has(x, y)) {
         panel_.flash[kFlashMenu] = 2;
         playSound(0x3a);  // (0x445bd0)

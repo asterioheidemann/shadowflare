@@ -28,6 +28,7 @@ constexpr float kAimLength = 170.0f;         // screen pixels, the right stick a
 constexpr double kPointerSpeed = 420.0;      // screen pixels a second
 constexpr int kMouseTravel = 6;              // pixels before the mouse takes over again
 constexpr int kWorldBottom = 400;
+constexpr int kPanelTop = 416;               // where the windows end
 
 std::optional<PadButton> buttonOf(Uint8 sdl) {
     for (std::size_t i = 0; i < kPadButtons; ++i) {
@@ -405,7 +406,7 @@ void Game::tickPad() {
     }
     if (const unsigned windows = openWindows(); windows != std::exchange(pad_.windows, windows) && context == PadContext::Window) {
         const auto spots = padSpots();
-        pad_.pointer = spots.empty() ? SDL_FPoint{rightWindowOpen() ? 480.0f : 160.0f, 200} :
+        pad_.pointer = spots.empty() ? SDL_FPoint{rightWindowOpen() ? static_cast<float>(rightX()) + 480.0f : 160.0f, 200} :
                                        SDL_FPoint{static_cast<float>(spots.front().x), static_cast<float>(spots.front().y)};
     }
     const bool world = context == PadContext::World || context == PadContext::Map;
@@ -450,7 +451,7 @@ std::optional<SDL_FPoint> Game::padAim() const {
     int sx, sy;
     worldToScreen(static_cast<int>(player_->x), static_cast<int>(player_->y), sx, sy);
     const SDL_FPoint at = onScreen(sx, sy);
-    return SDL_FPoint{std::clamp(at.x + x * kAimLength, 4.0f, kScreenWidth - 4.0f),
+    return SDL_FPoint{std::clamp(at.x + x * kAimLength, 4.0f, static_cast<float>(screenWidth()) - 4.0f),
                       std::clamp(at.y + y * kAimLength, 4.0f, static_cast<float>(kWorldBottom))};
 }
 
@@ -475,7 +476,7 @@ Game::PadTargets Game::padTargets() const {
         int sx, sy;
         worldToScreen(static_cast<int>(wx), static_cast<int>(wy), sx, sy);
         const SDL_FPoint at = onScreen(sx, sy);
-        if (at.x < 0 || at.y < 0 || at.x >= kScreenWidth || at.y >= kWorldBottom + 40) return std::nullopt;
+        if (at.x < 0 || at.y < 0 || at.x >= screenWidth() || at.y >= kWorldBottom + 40) return std::nullopt;
         const double dx = sx - heroX, dy = sy - heroY, length = std::hypot(dx, dy);
         const double ahead = length > 0 ? (dx * pad_.faceX + dy * pad_.faceY) / length : 1.0;
         return (from + 40) * (1.6 - 0.6 * ahead);
@@ -744,25 +745,36 @@ void Game::padSwitchWindow(int by) {
 
 std::vector<SDL_Point> Game::padSpots() const {
     std::vector<SDL_Point> spots;
+    // Each window's spots are in its own coordinates; the belt's, which come
+    // with the bag's, are the panel's.
+    std::size_t done = 0;
+    auto place = [&](int x) {
+        for (; done < spots.size(); ++done) spots[done].x += spots[done].y >= kPanelTop ? middleX() : x;
+    };
     if (cardGame_.open()) {
         cardSpots(spots);
+        place(middleX());
         return spots;
     }
     if (changeColor_) {
         colorSpots(spots);
+        place(middleX());
         return spots;
     }
     if (helpOpen_) return spots;
     if (missionsOpen_) {
         missionSpots(spots);
+        place(middleX());
         return spots;
     }
     if (openShop_) shopSpots(spots);
     if (warpOpen_) warpSpots(spots);
     if (showStatus_ && !openShop_) statusSpots(spots);
     if (magicOpen_ && !openShop_) magicSpots(spots);
+    place(leftX());
     if (showInventory_) itemSpots(spots);
     if (specialOpen_) specialSpots(spots);
+    place(rightX());
     return spots;
 }
 
@@ -784,7 +796,7 @@ void Game::stepPadPointer(SDL_Keycode key) {
         }
     }
     if (spots.empty()) to = {pad_.pointer.x + dx * 32, pad_.pointer.y + dy * 32};
-    pad_.pointer = {std::clamp(to.x, 0.0f, kScreenWidth - 1.0f), std::clamp(to.y, 0.0f, kScreenHeight - 1.0f)};
+    pad_.pointer = {std::clamp(to.x, 0.0f, static_cast<float>(screenWidth()) - 1.0f), std::clamp(to.y, 0.0f, kScreenHeight - 1.0f)};
 }
 
 // The left stick moves the pointer over windows, every frame rather than
@@ -798,7 +810,7 @@ void Game::movePadPointer() {
     if (push <= kStickDead) return;
     // Gently near the middle, for small things.
     const auto step = static_cast<float>(seconds * kPointerSpeed) * std::min(1.0f, push) * std::min(1.0f, push);
-    pad_.pointer.x = std::clamp(pad_.pointer.x + x / push * step, 0.0f, kScreenWidth - 1.0f);
+    pad_.pointer.x = std::clamp(pad_.pointer.x + x / push * step, 0.0f, static_cast<float>(screenWidth()) - 1.0f);
     pad_.pointer.y = std::clamp(pad_.pointer.y + y / push * step, 0.0f, kScreenHeight - 1.0f);
 }
 

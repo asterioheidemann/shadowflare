@@ -86,7 +86,7 @@ bool Game::changeColorEvent(const SDL_Event& event) {
     }
     if (event.type != SDL_MOUSEBUTTONDOWN) return false;
     const int x = event.button.x, y = event.button.y;
-    if (y >= kClickBottom) return false;
+    if (y >= kClickBottom && x >= 0 && x < kScreenWidth) return false;
     if (event.button.button == SDL_BUTTON_RIGHT) {
         closeChangeColor(false);  // (0x44ade0)
         return true;

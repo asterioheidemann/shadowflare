@@ -106,6 +106,19 @@ see further in the dark. The zoom is kept in `options.txt` (`zoom=`).
 Original mode keeps the world at 100% and the wheel does nothing. The
 original has nothing on the wheel, and no window here uses it.
 
+Also ours: WIDESCREEN in the Settings Menu, off by default, makes the view
+as wide as the window, between the original's 640 x 480 and 1120 x 480
+(852 x 480 on a 16:9 screen). Nothing is stretched: more of the map shows
+to each side, and the light in dark places reaches as much further
+sideways. The panel, the title and the menus stay in the middle; windows of
+the left half open at the left edge and those of the right half at the
+right edge, so with both open the hero still shows between them. In a
+window, turning it on makes the window 16:9, and turning it off 4:3. It is
+kept in `options.txt` (`widescreen=`). Original mode always has the 4:3
+view. For scripted runs, `--widescreen` turns it on and `--window <w>x<h>`
+sets the window's size; `--click` and `--pointer` then count from the left
+of the wide view.
+
 Changed from before: F9 used to load (now F11), N and P used to switch
 maps (now Page Down / Page Up only), and WASD no longer walks (S is the
 status window).
@@ -223,6 +236,7 @@ change it, Enter steps through it or does it.
 | Eff. Volume, BGM Volume | sliders from 0 (silent) to 10, as the original's. Left/Right move a step; click or drag along the bar. The music changes as it plays; effects take the new volume from the next one. Saved in options.txt. |
 | Original Mode | ours: play by the original's rules, bugs included (see `src/logic/rules.h`). Off by default; new games use this, a saved game keeps its own. |
 | Autosave in Town | ours: ON (the default) saves the game, with "Autosaved" on screen, whenever the hero comes into a town from another area: on foot, by warp gate or by Transport. It saves into the hero's own slot (the one last saved or loaded), or the first free one if the hero has never saved. A town is an area's own, the scenario Transport leads to (scenario + 0x60), so the Caravan, Sena's Small Shrine and the Tower of Ordeal's rest floors count too. The original has no autosave, so original mode turns it off and dims the row. Saved in options.txt. |
+| Widescreen | ours: ON shows more of the map to each side on a wide screen or window, OFF (the default) keeps the original's 4:3 view; see [Keys](#keys). Dimmed in original mode. |
 | Controller Buttons | ours: opens the screen that changes what a controller's buttons do (see [Controller](#controller)). |
 | Art | ours: ORIGINAL or OURS, the art the original game is drawn with; F12 swaps it too. Only shown when playing with the original files. |
 | Mission List | opens the mission list |

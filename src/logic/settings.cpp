@@ -22,6 +22,13 @@ bool number(std::string_view text, int& out) {
 
 }  // namespace
 
+int Settings::viewWidthFor(int screenW, int screenH, bool wide) {
+    if (!wide || screenW <= 0 || screenH <= 0) return kViewWidth;
+    // Even, so the panel sits exactly in the middle.
+    const auto w = static_cast<int>(static_cast<long long>(screenW) * kViewHeight / screenH);
+    return std::clamp(w / 2 * 2, kViewWidth, kMaxViewWidth);
+}
+
 int Settings::clickReach() const {
     return clickRange ? kReach[static_cast<std::size_t>(std::clamp(clickSize, 0, kClickSizes - 1))] : kNoRangeReach;
 }
@@ -85,6 +92,7 @@ std::string Settings::write() const {
     out += std::format("invincible_companion={}\n", invincibleCompanion ? 1 : 0);
     out += std::format("zoom={}\n", zoom);
     out += std::format("item_names={}\n", itemNames ? 1 : 0);
+    out += std::format("widescreen={}\n", widescreen ? 1 : 0);
     out += std::format("autosave={}\n", autosave ? 1 : 0);
     out += std::format("pad={}\n", pad.write());
     return out;
@@ -154,6 +162,7 @@ Settings Settings::parse(std::string_view text) {
         else if (key == "invincible_companion") s.invincibleCompanion = v != 0;
         else if (key == "zoom") s.zoom = std::clamp(v, kMinZoom, kMaxZoom);
         else if (key == "item_names") s.itemNames = v != 0;
+        else if (key == "widescreen") s.widescreen = v != 0;
         else if (key == "autosave") s.autosave = v != 0;
     }
     return s;

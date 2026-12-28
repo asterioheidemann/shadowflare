@@ -174,7 +174,7 @@ void Game::closeMissions() {
 // above the bottom bar belongs to the list.
 bool Game::missionsClick(int x, int y, bool right) {
     if (!missionsOpen_) return false;
-    if (y >= kAboveBar) return false;
+    if (y >= kAboveBar && x >= 0 && x < kScreenWidth) return false;
     if (right) {
         // A right click above the bar closes the list (inferred: 0x44ad10
         // closes it on a click above y = 412, from a handler that is not

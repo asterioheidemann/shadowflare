@@ -37,6 +37,10 @@ struct Rules {
     // The scroll wheel zooms the world out, to half size (Settings::zoom).
     // The original always shows it at 640 x 480.
     bool zoomOut = true;
+    // On a screen wider than 4:3 the view is wider too, showing more of the
+    // map to each side (Settings::widescreen). The original always shows
+    // it at 640 x 480.
+    bool widescreen = true;
     // A chest, lever, door or item under the pointer gets a light outline,
     // so what can be used stands out. The original only draws it a little
     // brighter (0x40ee70), which both modes do.
@@ -101,7 +105,7 @@ struct Rules {
 
     bool originalMode() const {
         return !shieldsCostTheirOwnMp && !partnerStatusShowsMagicEvasion && !explosionUsesItsOwnLevel &&
-               !dropQualityPerRoll && !missionsClearOnlyWhenTaken && !healthBarsOverMonsters && !zoomOut &&
+               !dropQualityPerRoll && !missionsClearOnlyWhenTaken && !healthBarsOverMonsters && !zoomOut && !widescreen &&
                !outlineUnderPointer && !rightClickSells && !rightClickEquips && !rightClickStores &&
                !noEmptyGoldInWarehouse && !groundItemNames && !absorptionHeals && !spellsAimAtEnemy && !gameOverWindow &&
                !autosaveInTown && !noCastWhileStunned;
@@ -116,6 +120,7 @@ struct Rules {
         r.missionsClearOnlyWhenTaken = false;
         r.healthBarsOverMonsters = false;
         r.zoomOut = false;
+        r.widescreen = false;
         r.outlineUnderPointer = false;
         r.rightClickSells = false;
         r.rightClickEquips = false;

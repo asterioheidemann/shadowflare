@@ -981,13 +981,16 @@ void Game::renderSpells(int camX, int camY) {
 // at y 382 (spell + 2; 0 the attack), the rest MagicBarIcon.njp's 16 x 16
 // at y 392 (spell + 4; 2 the attack, 3 an empty slot or a spell not
 // known). The bar moves right while a window covers the left of the
-// screen (to 344) and left for the item window (to 124).
+// screen (to 344) and left for the item window (to 124). On a widescreen
+// view the windows are at its edges and may leave it room where it is.
 std::vector<Game::BarIcon> Game::spellBarLayout() const {
     std::vector<BarIcon> icons;
     if (!player_ || missionsOpen_ || menuOpen_) return icons;
-    const bool left = showStatus_ || magicOpen_ || openShop_.has_value() || mapOpen_ || warpOpen_;
-    if (left && rightWindowOpen()) return icons;
-    int x = left ? 344 : rightWindowOpen() ? 124 : 224;
+    const bool left = leftWindowOpen();
+    constexpr int kBarLeft = 224, kBarRight = 396;
+    const bool clear = kBarLeft + middleX() >= leftX() + 320 && kBarRight + middleX() <= rightX() + 320;
+    if (left && rightWindowOpen() && !clear) return icons;
+    int x = clear ? kBarLeft : left ? 344 : rightWindowOpen() ? 124 : kBarLeft;
     for (int b = 0; b < kSpellBarSize; ++b) {
         if (b % 4 == 0) x += 4;
         const int spell = spells_.bar[static_cast<std::size_t>(b)];

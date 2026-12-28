@@ -372,10 +372,7 @@ void Game::tickPadRemap() {
 void Game::renderPadRemap() {
     const auto& r = *padRemap_;
     const PadBindings& pad = settings_.pad;
-    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 150);
-    const SDL_Rect all{0, 0, kScreenWidth, kScreenHeight};
-    SDL_RenderFillRect(renderer_, &all);
+    shadeScreen(150);
     SDL_SetRenderDrawColor(renderer_, 14, 12, 18, 245);
     SDL_RenderFillRect(renderer_, &kPanel);
     SDL_SetRenderDrawColor(renderer_, kLine.r, kLine.g, kLine.b, 255);
