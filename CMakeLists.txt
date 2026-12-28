@@ -95,6 +95,7 @@ add_library(sf_logic STATIC
     src/logic/mines.cpp
     src/logic/card_game.cpp
     src/logic/settings.cpp
+    src/logic/pad_bindings.cpp
     src/logic/item_labels.cpp
     src/logic/partner.cpp
     src/logic/lighting.cpp
@@ -145,6 +146,8 @@ add_executable(shadowflare
     src/game/combat.cpp
     src/game/mines.cpp
     src/game/options.cpp
+    src/game/gamepad.cpp
+    src/game/pad_remap.cpp
     src/game/partner.cpp
     src/game/missions.cpp
     src/game/transport.cpp

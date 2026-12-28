@@ -361,4 +361,14 @@ void Game::renderCompass() {
     }
 }
 
+void Game::missionSpots(std::vector<SDL_Point>& spots) const {
+    const int first = missionPage_ * kPerPage;
+    for (int m = first; m < std::min(first + kPerPage, missions_.count()); ++m) {
+        if (missionState(m) == 0) continue;
+        const SDL_Rect r = rowRect(m);
+        spots.push_back({r.x + 12, r.y + r.h / 2});
+    }
+    for (const auto& r : kPageButtons) spots.push_back({r.x + r.w / 2, r.y + r.h / 2});
+}
+
 }  // namespace sf

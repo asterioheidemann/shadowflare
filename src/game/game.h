@@ -29,6 +29,7 @@
 #include "logic/loot.h"
 #include "logic/magic.h"
 #include "logic/mines.h"
+#include "logic/pad_bindings.h"
 #include "logic/partner.h"
 #include "logic/rules.h"
 #include "logic/progression.h"
@@ -132,6 +133,8 @@ public:
     Mixer& mixer() { return mixer_; }
 
     bool wantsQuit() const { return quit_; }
+    // SDL's number for a controller's button (not the triggers, which are axes).
+    static Uint8 controllerButton(PadButton button);
 
     // Starts walking towards a point given relative to the player on screen
     // (used for scripted smoke tests).
@@ -1053,7 +1056,7 @@ private:
     enum class OptionsTab { Settings, Debug, Count };
     enum class OptionRow {
         ScreenMode, SeeThroughPlayer, SeeThroughShadows, Darkness, SaveImage, ClickRange, ClickSize, ClickPriority,
-        EffectVolume, MusicVolume, OriginalMode, Autosave, Art, MissionList, Map, Help, SaveAndTitle, SaveAndExit, Exit, Back,
+        EffectVolume, MusicVolume, OriginalMode, Autosave, Controller, Art, MissionList, Map, Help, SaveAndTitle, SaveAndExit, Exit, Back,
         // Debug tab.
         XpRate, Luck, GoldRate, UnlockGates, UnlockStorage, UnlockMagic, NoClip, InvincibleCompanion, ShowFps
     };
@@ -1111,6 +1114,110 @@ private:
         std::size_t index = 0;
     };
     ClickTarget clickTarget(float screenX, float screenY, unsigned kinds) const;
+
+    // Game controllers (gamepad.cpp, docs/controls.md). In the world their
+    // buttons do what Settings::pad says; in menus they are the arrow keys,
+    // Enter and Esc; over windows they move a pointer and click with it.
+    enum class PadContext { World, Map, Keys, Window, Remap };
+    struct Pad {
+        std::map<SDL_JoystickID, SDL_GameController*> open;
+        std::optional<SDL_JoystickID> active;  // the one that last did something
+        bool inUse = false;                    // it, not the mouse or the keyboard, is playing
+        std::array<float, 4> sticks{};         // left x, y, right x, y: -1 to 1, 0 in the dead zone
+        std::array<bool, kPadButtons> down{};
+        std::array<PadAction, kPadButtons> doing{};  // what each held button was pressed for
+        // Held actions.
+        bool attack = false, use = false, run = false, modifier = false;
+        int attackTap = 0;                     // ticks a short press of attack is still remembered
+        int useTicks = 0;                      // ticks the stick is ignored for, going to what use was pressed for
+        std::optional<std::size_t> useObject;  // held down by use, in world_.control.placements
+        bool useHold = false;                  // it has no script of its own: holding it is all
+        bool walking = false;                  // walkTarget_ is the stick's
+        float faceX = 0, faceY = 1;            // the way last walked, on the screen
+        // The arrow key held (d-pad or stick), repeating.
+        SDL_Keycode arrow = 0;
+        int arrowTicks = 0;
+        bool arrowWait = false;                // the screen changed: let go before it counts again
+        PadContext context = PadContext::World;
+        // Over windows: the pointer, the click held and the windows it was put for.
+        SDL_FPoint pointer{320, 200};
+        bool clicking = false;
+        bool dragging = false;                 // a spell taken up in the magic window
+        SDL_Point clickedAt{};
+        unsigned windows = 0;
+        Uint64 movedAt = 0;                    // SDL's clock when the pointer last moved
+        bool sending = false;                  // events being handled are our own
+        int mouseTravel = 0;                   // how far the mouse went since the controller last did something
+    } pad_;
+    // What use, attack and spells go for: the nearest of each round the
+    // hero, those ahead first.
+    struct PadTargets {
+        std::optional<std::size_t> enemy;
+        ClickTarget use;    // a person, an object or an item
+        ClickTarget shown;  // the one lit
+    };
+    PadContext padContext() const;
+    bool padEvent(const SDL_Event& event);  // true when it was a controller's
+    void padButton(PadButton button, bool down);
+    void padTouched(SDL_JoystickID which);
+    void padAction(PadAction action, bool down);
+    void padArrow(SDL_Keycode key);
+    void releasePad();
+    void closePads();
+    void padDisconnected();
+    bool padModifierHeld() const { return pad_.inUse && pad_.modifier; }
+    void sendKey(SDL_Keycode key);
+    void sendClick(bool down, bool right);
+    void tickPad();
+    void padAfterHero();
+    HeroInput padHeroInput() const;
+    PadTargets padTargets() const;
+    std::optional<SDL_FPoint> padAim() const;  // where the right stick aims, on the screen
+    std::optional<SDL_FPoint> padPointer() const;
+    void padUse();
+    void padCast();
+    void padSpell(int by);
+    void padPartner(bool dash);
+    void padSwitchWindow(int by);
+    void padTypeName(SDL_Keycode key);
+    void padCountGold(SDL_Keycode key);
+    void movePadPointer();
+    void stepPadPointer(SDL_Keycode key);
+    unsigned openWindows() const;
+    void renderPadHint();
+    // The places in each open window worth pointing at, for the d-pad.
+    std::vector<SDL_Point> padSpots() const;
+    void itemSpots(std::vector<SDL_Point>& spots) const;
+    void specialSpots(std::vector<SDL_Point>& spots) const;
+    void shopSpots(std::vector<SDL_Point>& spots) const;
+    void statusSpots(std::vector<SDL_Point>& spots) const;
+    void magicSpots(std::vector<SDL_Point>& spots) const;
+    void missionSpots(std::vector<SDL_Point>& spots) const;
+    void warpSpots(std::vector<SDL_Point>& spots) const;
+    void cardSpots(std::vector<SDL_Point>& spots) const;
+    void colorSpots(std::vector<SDL_Point>& spots) const;
+
+    // The CONTROLLER BUTTONS screen (pad_remap.cpp): a drawing of a
+    // controller with what each button does, and every action below it. Pick
+    // an action, then press the button it should be on.
+    struct PadRemap {
+        int choice = 0;         // an action, then RESTORE DEFAULTS and BACK
+        bool shifted = false;   // the drawing shows the second actions
+        int listening = 0;      // ticks left to press a button for the choice
+        bool modifierDown = false;  // while listening: the next button gets it as its second action
+        std::string note;
+    };
+    std::optional<PadRemap> padRemap_;
+    TexturePtr padPicture_, padGlow_;
+    void openPadRemap();
+    void padRemapEvent(const SDL_Event& event);
+    void padRemapButton(PadButton button, bool down);
+    void padRemapKey(SDL_Keycode key);
+    void padRemapChoose(int choice);
+    void padRemapAssign(PadSlot slot);
+    void tickPadRemap();
+    void renderPadRemap();
+
     // A point within the click range of something drawn at (sx, sy).
     bool inClickRange(double dx, double dy) const;
 
@@ -1309,6 +1416,9 @@ private:
     // The pointer, its Click Range square and the name of what it is on
     // (pointer.cpp).
     std::optional<SDL_FPoint> pointerPosition() const;  // logical, none while the mouse is outside
+    // The same as whole pixels, for the windows: where the mouse last was
+    // when it is outside.
+    SDL_Point mouseAt() const;
     bool pointerOnWorld(const SDL_FPoint& p) const;
     void followPointerTarget();
     void updateHover();

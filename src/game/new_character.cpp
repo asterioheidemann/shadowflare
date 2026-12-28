@@ -280,15 +280,8 @@ void Game::newCharacterPattern(int pattern, int alpha, int dx, int dy, int brigh
 void Game::renderNewCharacter() {
     const auto& n = *newCharacter_;
     using S = NewCharacter::Step;
-    int mx = 0, my = 0;
-    {
-        int wx, wy;
-        SDL_GetMouseState(&wx, &wy);
-        float lx, ly;
-        SDL_RenderWindowToLogical(renderer_, wx, wy, &lx, &ly);
-        mx = static_cast<int>(lx);
-        my = static_cast<int>(ly);
-    }
+    const SDL_Point mouse = mouseAt();
+    const int mx = mouse.x, my = mouse.y;
     newCharacterPattern(kBackground);
     newCharacterPattern(kTitle);
     const bool choosing = n.step == S::Choose || n.step == S::Name;
@@ -351,6 +344,29 @@ void Game::renderNewCharacter() {
         SDL_Rect all{0, 0, kScreenWidth, kScreenHeight};
         SDL_RenderFillRect(renderer_, &all);
     }
+}
+
+// The name from a controller's d-pad: up and down turn the last letter,
+// right adds one and left takes it off.
+void Game::padTypeName(SDL_Keycode key) {
+    static constexpr std::string_view kLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-. ";
+    std::string& name = newCharacter_->name;
+    if (key == SDLK_LEFT) {
+        if (!name.empty()) name.pop_back();
+        return;
+    }
+    if (name.empty()) {
+        name = "A";
+        return;
+    }
+    if (key == SDLK_RIGHT) {
+        if (name.size() < kMaxName) name += 'a';
+        return;
+    }
+    const auto at = kLetters.find(name.back());
+    const std::size_t count = kLetters.size();
+    if (at == std::string_view::npos) name.back() = 'a';
+    else name.back() = kLetters[(at + (key == SDLK_UP ? 1 : count - 1)) % count];
 }
 
 }  // namespace sf

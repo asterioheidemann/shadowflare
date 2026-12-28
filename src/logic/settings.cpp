@@ -86,6 +86,7 @@ std::string Settings::write() const {
     out += std::format("zoom={}\n", zoom);
     out += std::format("item_names={}\n", itemNames ? 1 : 0);
     out += std::format("autosave={}\n", autosave ? 1 : 0);
+    out += std::format("pad={}\n", pad.write());
     return out;
 }
 
@@ -120,6 +121,10 @@ Settings Settings::parse(std::string_view text) {
                 }
             }
             if (ok && count == order.size()) s.clickPriority = order;
+            continue;
+        }
+        if (key == "pad") {
+            s.pad = PadBindings::parse(value);
             continue;
         }
         if (key == "xp_rate") {

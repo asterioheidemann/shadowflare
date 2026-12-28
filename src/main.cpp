@@ -37,9 +37,51 @@ struct Click {
     std::string press;  // --click <tick>:press:<key or text:...>, a key press instead
 };
 
-// A queued --press: a key by name, "text:..." typed, or the wheel.
+// A controller's event for a scripted run: "+a" and "-a" press and let go
+// of a button, "lx=-0.5" moves an axis (lx, ly, rx, ry), "remove"
+// disconnects it. Needs no controller plugged in.
+SDL_Event padPressEvent(std::string_view press) {
+    constexpr SDL_JoystickID kScripted = 1000;
+    SDL_Event e{};
+    if (press == "remove") {
+        e.type = SDL_CONTROLLERDEVICEREMOVED;
+        e.cdevice.which = kScripted;
+        return e;
+    }
+    auto axis = [&](SDL_GameControllerAxis which, double value) {
+        e.type = SDL_CONTROLLERAXISMOTION;
+        e.caxis.which = kScripted;
+        e.caxis.axis = static_cast<Uint8>(which);
+        e.caxis.value = static_cast<Sint16>(std::clamp(value, -1.0, 1.0) * 32767);
+    };
+    if (const auto equals = press.find('='); equals != std::string_view::npos) {
+        const auto which = press.substr(0, equals);
+        const double value = std::strtod(std::string(press.substr(equals + 1)).c_str(), nullptr);
+        axis(which == "lx" ? SDL_CONTROLLER_AXIS_LEFTX : which == "ly" ? SDL_CONTROLLER_AXIS_LEFTY
+             : which == "rx" ? SDL_CONTROLLER_AXIS_RIGHTX : SDL_CONTROLLER_AXIS_RIGHTY, value);
+        return e;
+    }
+    const bool down = !press.starts_with("-");
+    const auto button = sf::PadBindings::button(press.empty() ? press : press.substr(1));
+    if (!button) {
+        sf::log::warn("pad: expects +<button>, -<button>, <axis>=<value> or remove, not {}", press);
+        return e;
+    }
+    if (*button == sf::PadButton::LT || *button == sf::PadButton::RT) {
+        axis(*button == sf::PadButton::LT ? SDL_CONTROLLER_AXIS_TRIGGERLEFT : SDL_CONTROLLER_AXIS_TRIGGERRIGHT, down ? 1 : 0);
+        return e;
+    }
+    e.type = down ? SDL_CONTROLLERBUTTONDOWN : SDL_CONTROLLERBUTTONUP;
+    e.cbutton.which = kScripted;
+    e.cbutton.button = sf::Game::controllerButton(*button);
+    e.cbutton.state = down ? SDL_PRESSED : SDL_RELEASED;
+    return e;
+}
+
+// A queued --press: a key by name, "pad:..." a controller's, "text:..." typed, or the wheel.
 SDL_Event pressEvent(const std::string& press) {
     SDL_Event e{};
+    if (press.starts_with("pad:")) return padPressEvent(std::string_view(press).substr(4));
     if (press.starts_with("text:")) {
         e.type = SDL_TEXTINPUT;
         std::snprintf(e.text.text, sizeof e.text.text, "%s", press.c_str() + 5);
@@ -756,6 +798,9 @@ int main(int argc, char** argv) {
             SDL_free(prefs);
         }
     }
+    // Controllers are welcome but not needed. Turned on once the game is
+    // there to hear of the ones already plugged in.
+    if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) sf::log::warn("No controllers: {}", SDL_GetError());
     if (options.ourArt) app.game->setOurArt(*options.ourArt);
     if (options.renderMaps) {
         sf::log::info("Drew {} map pictures", app.game->renderMapPictures(options.renderMapsTo));

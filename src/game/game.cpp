@@ -259,7 +259,7 @@ bool Game::readScenario(const std::string& dir, ScenarioControl& control, std::o
     }
 }
 
-Game::~Game() = default;
+Game::~Game() { closePads(); }
 
 const CharacterModel* Game::heroModel(HeroSex sex) {
     const int art = skin_ ? 1 : 0;
@@ -589,6 +589,7 @@ void Game::zoomBy(int notches) {
 // The keys follow the manual's Shortcut Keys page (see docs/controls.md).
 void Game::handleEvent(const SDL_Event& event) {
     const DeliverAfter deliver{*this};
+    if (padEvent(event)) return;
     if (goldSplitEvent(event)) return;
     if (optionsOpen_) {
         optionsEvent(event);
@@ -880,6 +881,7 @@ void Game::tick() {
     const DeliverAfter deliver{*this};
     ++ticks_;
     tickMusic();
+    tickPad();
     if (hurtPercent_ >= 0 && ticks_ == 4 * kTicksPerSecond) playerHp_ = std::max(1, playerMaxHp() * hurtPercent_ / 100);
     if (newCharacter_) tickNewCharacter();
     if (loadData_) tickLoadData();
@@ -923,6 +925,7 @@ void Game::tick() {
         tickFall();
     } else {
         tickPlayer(sampleHeroInput());
+        padAfterHero();
         player_->tick();
     }
     if (power_.active()) {
@@ -1056,6 +1059,7 @@ void Game::swapWeaponSetsIfFree() {
 }
 
 HeroInput Game::sampleHeroInput() const {
+    if (pad_.inUse) return padHeroInput();
     HeroInput in;
     in.held = mouseHeld_;
     in.stayPut = (SDL_GetModState() & KMOD_SHIFT) != 0;
@@ -1512,6 +1516,7 @@ void Game::hurtPlayer(int damage, bool magic, Actor* attacker, bool flinch) {
 }
 
 void Game::render(double interpolation) {
+    movePadPointer();
     deliverEvents();  // anything from outside a tick or event (the command line's set-up)
     hoverOn_ = false;
     if (visual_ && !menuOpen_ && !optionsOpen_) {
@@ -1541,6 +1546,7 @@ void Game::render(double interpolation) {
     renderFps();
     if (screenshotPending_) takeScreenshot();
     if (hovering) renderClickSquare();
+    renderPadHint();
     renderPointer();
     SDL_RenderPresent(renderer_);
 }

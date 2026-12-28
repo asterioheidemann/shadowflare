@@ -89,15 +89,8 @@ void Game::changeCareer() {
 
 void Game::renderStatus() {
     if (!showStatus_ || openShop_ || !player_) return;
-    int mx = 0, my = 0;
-    {
-        int wx, wy;
-        SDL_GetMouseState(&wx, &wy);
-        float lx, ly;
-        SDL_RenderWindowToLogical(renderer_, wx, wy, &lx, &ly);
-        mx = static_cast<int>(lx);
-        my = static_cast<int>(ly);
-    }
+    const SDL_Point mouse = mouseAt();
+    const int mx = mouse.x, my = mouse.y;
     // The original's window has the labels drawn in, and so does the open
     // pack's StatusWindow.sheet (window, then the 21 bars, then the disc
     // mark); without either, plain boxes and our own labels stand in.
@@ -209,6 +202,11 @@ void Game::renderStatus() {
         frame(renderer_, {x - 1, y - 1, w + 1, h + 1}, {0, 0, 0, 255}, {255, 255, 255, 255});
         uiText(x + 4, y + 3, text, kWhite);
     }
+}
+
+void Game::statusSpots(std::vector<SDL_Point>& spots) const {
+    spots.push_back({kChangeButton.x + kChangeButton.w / 2, kChangeButton.y + kChangeButton.h / 2});
+    spots.push_back({240, 18});  // the MAGIC tab
 }
 
 }  // namespace sf

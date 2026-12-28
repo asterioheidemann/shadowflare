@@ -32,6 +32,7 @@
 #include "formats/binary_reader.h"
 #include "logic/progression.h"
 #include "logic/script_runner.h"
+#include "logic/pad_bindings.h"
 #include "logic/settings.h"
 #include "logic/shop.h"
 #include "audio/mixer.h"
@@ -1087,6 +1088,37 @@ void testExploredMap() {
     check(threw, "runs longer than the map are rejected");
 }
 
+void testPadBindings() {
+    using A = sf::PadAction;
+    using B = sf::PadButton;
+    const sf::PadBindings defaults;
+    check(defaults.at(B::X, false) == A::Attack && defaults.at(B::A, true) == A::Mine && defaults.modifier() == B::LT, "a controller starts with its default buttons");
+    check(sf::PadBindings::parse(defaults.write()) == defaults, "controller buttons survive a write and a parse");
+    check(!defaults.find(A::Status), "an action can start without a button");
+
+    sf::PadBindings b;
+    check(b.assign(A::Attack, {B::A, false}) && b.at(B::A, false) == A::Attack && b.at(B::X, false) == A::Use, "two actions change places");
+    check(b.assign(A::Mine, {B::RT, false}) && b.at(B::A, true) == A::Cast, "also between a button and its second action");
+    check(b.assign(A::Status, {B::Y, false}) && !b.find(A::Companion), "an action with no button leaves the other without one");
+    sf::Settings s;
+    s.pad = b;
+    check(sf::Settings::parse(s.write()).pad == b, "changed controller buttons are kept in the options");
+
+    sf::PadBindings m;
+    check(!m.assign(A::Magic, {B::Menu, false}) && !m.assign(A::Magic, {B::LT, false}) && m == defaults, "Menu and the modifier keep a button");
+    check(!m.assign(A::Attack, {B::LT, true}) && !m.assign(A::Modifier, {B::A, true}) && !m.assign(A::Mine, {B::LT, false}) && m == defaults,
+          "the modifier is never a second action, nor has one");
+    check(m.assign(A::Modifier, {B::X, false}) && m.modifier() == B::X && m.at(B::LT, false) == A::Attack && m.at(B::X, true) == A::None &&
+              m.at(B::LT, true) == A::WeaponSet,
+          "moving the modifier takes its new button's second action to the old one");
+    check(sf::PadBindings::parse(m.write()) == m, "a moved modifier survives a write and a parse");
+
+    for (const char* bad : {"", "use", "use:q", "nonsense:a,menu:menu,modifier:lt", "use:a,attack:a,menu:menu,modifier:lt", "use:a,use:b,menu:menu,modifier:lt",
+                            "use:a,menu:menu", "use:a,modifier:lt", "menu:menu,modifier:mod+lt", "menu:menu,modifier:lt,use:mod+lt"}) {
+        check(sf::PadBindings::parse(bad) == defaults, "unsound controller buttons give the defaults");
+    }
+}
+
 void testSettings() {
     const sf::Settings defaults;
     check(!defaults.fullScreen && defaults.seeThroughPlayer && defaults.clickSize == 2 && !defaults.originalMode,
@@ -1567,6 +1599,7 @@ int main() {
     testLighting();
     testExploredMap();
     testSettings();
+    testPadBindings();
     testMagic();
     testPowerMode();
     testMines();

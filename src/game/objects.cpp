@@ -164,12 +164,15 @@ SDL_Rect Game::sceneObjectPicture(const SceneObject& o) {
 bool Game::workingObject(std::int32_t id) const {
     // The button itself, not mouseHeld_: a click on an object with a talk
     // script stops the hold from walking, but the button is still down.
-    const bool down = pressed_ || (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK) != 0;
+    // A controller's use button, held, is on the object it was pressed for.
+    const auto* held = pad_.use && pad_.useObject ? &world_.control.placements[*pad_.useObject] : nullptr;
+    const bool padOn = held && ScenarioControl::idBase(held->group) + held->id == id;
+    const bool down = padOn || pressed_ || (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK) != 0;
     if (!player_ || (!down && heldObject_ != id)) return false;
     const auto* o = world_.sceneObject(id);
     if (!o || !world_.objectState(*o, World::kShown) || !world_.objectState(*o, World::kUsable)) return false;
     const auto& p = world_.placementOf(*o);
-    if (heldObject_ != id) {
+    if (heldObject_ != id && !padOn) {
         const auto at = pointerPosition();
         if (!at) return false;
         double wx, wy;

@@ -4,6 +4,8 @@
 #include <string>
 #include <string_view>
 
+#include "logic/pad_bindings.h"
+
 namespace sf {
 
 // The player's options, as on the original's Settings Menu (Esc in the
@@ -75,6 +77,9 @@ struct Settings {
     // Ours: save on coming into a town (Rules::autosaveInTown). Original
     // mode never does.
     bool autosave = true;
+    // Ours: what a game controller's buttons do (the CONTROLLER BUTTONS
+    // screen, src/game/pad_remap.cpp).
+    PadBindings pad;
 
     // Half the side of the square a click reaches, in screen pixels.
     int clickReach() const;

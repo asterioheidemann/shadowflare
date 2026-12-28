@@ -379,15 +379,8 @@ void Game::renderSaveSlot(const LoadData::Slot* slot, int index, int x, int y, i
 void Game::renderLoadData() {
     const auto& d = *loadData_;
     using S = LoadData::Step;
-    int mx = 0, my = 0;
-    {
-        int wx, wy;
-        SDL_GetMouseState(&wx, &wy);
-        float lx, ly;
-        SDL_RenderWindowToLogical(renderer_, wx, wy, &lx, &ly);
-        mx = static_cast<int>(lx);
-        my = static_cast<int>(ly);
-    }
+    const SDL_Point mouse = mouseAt();
+    const int mx = mouse.x, my = mouse.y;
     const bool art = itemBank("System/Select/Pattern/Select") != nullptr;
     const LoadData::Slot* chosen = d.slots.empty() ? nullptr : &d.slots[static_cast<std::size_t>(d.chosen)];
     newCharacterPattern(kBackground);
