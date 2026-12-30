@@ -993,6 +993,7 @@ void testMagic() {
           "wearing and taking off with a right click is ours alone");
     check(sf::Rules::ours().rightClickStores && !sf::Rules::original().rightClickStores,
           "moving items to and from the warehouse with a right click is ours alone");
+    check(sf::Rules::ours().compareItems && !sf::Rules::original().compareItems, "comparing with what is worn is ours alone");
     check(sf::Rules::ours().groundItemNames && !sf::Rules::original().groundItemNames,
           "the names of items on the ground are ours alone");
     check(sf::Rules::ours().noEmptyGoldInWarehouse && !sf::Rules::original().noEmptyGoldInWarehouse,

@@ -632,7 +632,7 @@ private:
     bool goldSplitEvent(const SDL_Event& event);
     void finishGoldSplit();
     void renderGoldSplit();
-    void renderItemPopup(const Item& item, int mx, int my);
+    void renderItemPopup(const Item& item, int mx, int my, bool compare = false);
     void renderHand();  // the item held, and the box of the warehouse's under the pointer
     // The colours the item and status windows write numbers in (0x405590):
     // plain, lowered by what is worn (red) and raised by it (tan).

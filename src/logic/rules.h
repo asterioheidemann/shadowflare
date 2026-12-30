@@ -64,6 +64,10 @@ struct Rules {
     // original a right click on either only uses a consumable (0x44a6f0,
     // 0x44ab60); items are moved by picking them up and putting them down.
     bool rightClickStores = true;
+    // The box of an item in the bag or the warehouse has the worn one it
+    // would replace beside it, and lists what wearing it would change. The
+    // original's box only describes the item (0x409160).
+    bool compareItems = true;
     // Gold put in the Warehouse Transfer Box that exactly fills the
     // warehouse's gold stacks leaves a Gold item of 0 behind, which the
     // original puts down in the warehouse (0x446320). Ours drops it.
@@ -108,7 +112,7 @@ struct Rules {
                !dropQualityPerRoll && !missionsClearOnlyWhenTaken && !healthBarsOverMonsters && !zoomOut && !widescreen &&
                !outlineUnderPointer && !rightClickSells && !rightClickEquips && !rightClickStores &&
                !noEmptyGoldInWarehouse && !groundItemNames && !absorptionHeals && !spellsAimAtEnemy && !gameOverWindow &&
-               !autosaveInTown && !noCastWhileStunned;
+               !autosaveInTown && !noCastWhileStunned && !compareItems;
     }
     static Rules ours() { return {}; }
     static Rules original() {
@@ -132,6 +136,7 @@ struct Rules {
         r.gameOverWindow = false;
         r.autosaveInTown = false;
         r.noCastWhileStunned = false;
+        r.compareItems = false;
         return r;
     }
 };
