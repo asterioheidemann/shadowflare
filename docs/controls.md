@@ -35,6 +35,18 @@ Gold still asks how much. That is ours (`rightClickStores`); in original
 mode a right click on either only uses a consumable. Holding the pointer
 over a warehouse item shows the same box as in the bag, in both modes.
 
+Tablets, capsules and other consumables stack, up to 99 in a place, in the
+bag, the belt and the warehouses, with how many in the top left corner, and
+gold stacks up to 999,999. New ones join a stack by themselves, and an item
+dropped on one like it joins it. Shift + right click on a stack of
+consumables asks how many to take, as a right click on gold does. In a
+shop, a right click sells one of the stack and dropping it there sells all
+of it. A belt pocket that runs out fills up again from the bag. Items saved
+before this join into stacks when the hero is loaded; the belt stays as it
+was. The element medicines still come one of each, in the special items
+window. That is ours (`stackItems`); in original mode each consumable takes
+places of its own and gold stacks up to 10,000.
+
 What a click picks when things overlap is set by Click Priority in the
 Settings Menu, and how far from the cursor it reaches by Click Range.
 

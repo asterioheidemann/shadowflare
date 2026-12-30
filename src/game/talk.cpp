@@ -629,7 +629,7 @@ bool Game::shopClick(int x, int y, bool right) {
                 if (!hand_) applyItemRequest(ItemRequest::of(K::CloseShop));
             } else if (const int i = stock.indexAt(cx, cy); !hand_ && i >= 0) {
                 const auto& placed = stock.goods[static_cast<std::size_t>(i)];
-                if (placed.item.def->isGold()) {
+                if (splitsStack(placed.item)) {
                     openGoldSplit(openShop_ == kGiantStorage ? GoldSplit::From::GiantStorage : GoldSplit::From::Storage, placed.x,
                                   placed.y, x, y);
                 } else {
@@ -667,7 +667,10 @@ void Game::buyAt(int x, int y) {
     auto& stock = openStock();
     const int i = stock.indexAt(x, y);
     if (i < 0) return;
-    const Item item = stock.goods[static_cast<std::size_t>(i)].item;
+    // One at a time off a stack that was sold here.
+    Item& good = stock.goods[static_cast<std::size_t>(i)].item;
+    Item item = good;
+    item.count = 1;
     const int price = buyPrice(item, modifierPrices_);
     if (inventory_.gold() < price) {
         showMessage("You're running short of money.");
@@ -693,7 +696,7 @@ void Game::buyAt(int x, int y) {
     }
     inventory_.addGold(-price);
     playSound(itemSound(*item.def, kItemTake));  // as the original takes it into the hand (0x4480c0)
-    stock.goods.erase(stock.goods.begin() + i);
+    if (--good.count <= 0) stock.goods.erase(stock.goods.begin() + i);
 }
 
 // Selling: the shop takes the item and pays a quarter of its value.
@@ -710,19 +713,24 @@ bool Game::sellHand() {
         return false;
     }
     playSound(itemSound(*hand_->def, kItemTake));  // (0x4480c0)
-    shops_[*openShop_].add(*hand_);
+    shops_[*openShop_].add(*hand_, stackLimits());
     showMessage(std::format("Sold for {} gold", price));
     hand_.reset();
     return true;
 }
 
 // Takes the item up and puts it on the shop in one click; if the shop will
-// not have it, it goes back where it was.
+// not have it, it goes back where it was. Of a stack, one is sold a click;
+// all of it sells by dropping it on the shop.
 void Game::sellFromBag(int index) {
     if (hand_ || index < 0 || static_cast<std::size_t>(index) >= inventory_.bag().size()) return;
     const auto& placed = inventory_.bag()[static_cast<std::size_t>(index)];
     const int x = placed.x, y = placed.y;
-    if (inventory_.clickBag(hand_, x, y) != Inventory::Result::Done || !hand_) return;
+    if (world_.rules.stackItems && placed.item.count > 1 && placed.item.def->cls == ItemDef::Class::Consumable) {
+        if (!inventory_.splitGold(index, 1, hand_)) return;
+    } else if (inventory_.clickBag(hand_, x, y) != Inventory::Result::Done || !hand_) {
+        return;
+    }
     if (!sellHand()) inventory_.clickBag(hand_, x, y);
 }
 
@@ -734,7 +742,7 @@ void Game::storeFromBag(int index) {
     const int x = placed.x, y = placed.y;
     if (inventory_.clickBag(hand_, x, y) != Inventory::Result::Done || !hand_) return;
     const ItemDef& held = *hand_->def;
-    openStock().takeIn(hand_, !world_.rules.noEmptyGoldInWarehouse);
+    openStock().takeIn(hand_, !world_.rules.noEmptyGoldInWarehouse, stackLimits());
     if (hand_) {
         inventory_.clickBag(hand_, x, y);
         showMessage("The warehouse is full");
@@ -816,6 +824,7 @@ void Game::renderShop() {
         }
         drawItemPicture(*g.item.def, r);
         drawItemMarks(g.item, r);
+        drawItemCount(g.item, r);
         if (inside(r, mx, my)) hover = &g.item;
     }
     // What the item under the mouse costs, or what the held one sells for,
@@ -831,7 +840,7 @@ void Game::renderShop() {
         }
     } else if (hover && !hand_) {
         lines.emplace_back(hover->shownName(), qualityColor(hover->def->quality));
-        lines.emplace_back(std::format("{} gold", buyPrice(*hover, modifierPrices_)), buyPrice(*hover, modifierPrices_) > inventory_.gold() ? kGrey : kGold);
+        lines.emplace_back(std::format("{} gold{}", buyPrice(*hover, modifierPrices_), hover->count > 1 ? " each" : ""), buyPrice(*hover, modifierPrices_) > inventory_.gold() ? kGrey : kGold);
     }
     if (!lines.empty()) {
         int w = 0;

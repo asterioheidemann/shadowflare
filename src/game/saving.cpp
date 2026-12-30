@@ -296,6 +296,13 @@ bool Game::loadGameFrom(const std::string& path) {
     if (const int skipped = save.restoreGiantStorage(giantStorage_, items_)) {
         log::warn("{}: {} items in the Giant Warehouse are unknown", path, skipped);
     }
+    // Things saved each in a place of its own join into stacks. The belt
+    // stays as the player laid it out.
+    if (world_.rules.stackItems) {
+        inventory_.gatherStacks();
+        sf::gatherStacks(shops_[kStorage].goods, stackLimits());
+        for (auto& page : giantStorage_) sf::gatherStacks(page.goods, stackLimits());
+    }
     updateEquipment();
     // The companion came before the hero's things, which can raise its health.
     if (partnerAlive() && save.partnerHp > 0) partner_->hp = std::min(save.partnerHp, partner_->stats.maxHp);
