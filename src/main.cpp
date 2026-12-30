@@ -27,6 +27,7 @@
 #include "platform/audio.h"
 #include "platform/crash_log.h"
 #include "platform/filesystem.h"
+#include "platform/save_files.h"
 
 namespace {
 
@@ -632,9 +633,7 @@ int convertSave(const std::string& path, bool seal) {
         sf::log::error("{} is not a saved game: {}", path, e.what());
         return EXIT_FAILURE;
     }
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    out << (seal ? sf::sealSave(text) : text);
-    if (!out.flush()) {
+    if (!sf::writeFileSafely(path, seal ? sf::sealSave(text) : text)) {
         sf::log::error("Could not write {}", path);
         return EXIT_FAILURE;
     }

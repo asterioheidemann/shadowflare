@@ -8,6 +8,7 @@
 #include "game/game.h"
 #include "game/skin.h"
 #include "platform/filesystem.h"
+#include "platform/save_files.h"
 #include "render/tiny_font.h"
 
 namespace sf {
@@ -55,8 +56,7 @@ void Game::openMenu() {
 bool Game::menuItemEnabled(MenuItem item) const {
     if (saveFolder_.empty()) {
         // One save file named on the command line.
-        std::error_code ec;
-        return item != MenuItem::Continue || std::filesystem::exists(saveFile_, ec);
+        return item != MenuItem::Continue || saveExists(saveFile_);
     }
     // As the original's title: Load Game while there is a save, New Game
     // while one of the six slots is free (the manual's Starting the Game).

@@ -9,13 +9,11 @@
 // content pack has the same pattern numbers (tools/art/select_screen.py).
 #include <algorithm>
 #include <filesystem>
-#include <fstream>
-#include <sstream>
 
 #include "core/log.h"
-#include "formats/binary_reader.h"
 #include "game/game.h"
 #include "logic/save_game.h"
+#include "platform/save_files.h"
 #include "render/tiny_font.h"
 
 namespace sf {
@@ -89,11 +87,9 @@ void Game::readSaveSlots() {
         LoadData::Slot slot;
         slot.number = n;
         slot.file = slotFile(n);
-        try {
-            std::ifstream in(slot.file, std::ios::binary);
-            std::ostringstream text;
-            text << in.rdbuf();
-            SaveGame save = SaveGame::open(text.str(), plainSaves_);
+        // From an earlier copy when the save itself is damaged, as loading does.
+        if (auto opened = openSave(slot.file, plainSaves_); opened.save) {
+            SaveGame& save = *opened.save;
             slot.level = std::max(1, save.level);
             slot.hp = save.hp;
             slot.mp = save.mp.value_or(0);
@@ -102,8 +98,7 @@ void Game::readSaveSlots() {
             slot.job = save.career ? save.career->current : Career::at(slot.level).current;
             slot.name = save.name;
             slot.otherData = !fitSave(save);
-        } catch (const FormatError& e) {
-            log::warn("{}: {}", slot.file, e.what());
+        } else {
             slot.damaged = true;
         }
         const auto picture = std::filesystem::path(slot.file).replace_extension(".bmp").string();
@@ -191,7 +186,7 @@ void Game::loadDataKey(SDL_Keycode key) {
             if (enter && d.hover == 1) {
                 const auto& slot = d.slots[static_cast<std::size_t>(d.chosen)];
                 std::error_code ec;
-                std::filesystem::remove(slot.file, ec);
+                removeSave(slot.file);
                 std::filesystem::remove(std::filesystem::path(slot.file).replace_extension(".bmp"), ec);
                 log::info("Deleted the save {}", slot.file);
                 if (slot.file == saveFile_) saveFile_.clear();

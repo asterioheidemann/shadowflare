@@ -115,6 +115,7 @@ endif()
 add_library(sf_world STATIC
     src/core/log.cpp
     src/platform/filesystem.cpp
+    src/platform/save_files.cpp
     src/world/content.cpp
     src/world/map.cpp
     src/world/character.cpp
@@ -216,12 +217,15 @@ if(BUILD_TESTING)
     target_link_libraries(world_test PRIVATE sf_world)
     target_compile_definitions(world_test PRIVATE SF_CONTENT_DIR="${CMAKE_SOURCE_DIR}/content")
     add_test(NAME world COMMAND world_test)
+    add_executable(save_files_test tests/save_files_test.cpp)
+    target_link_libraries(save_files_test PRIVATE sf_world)
+    add_test(NAME save_files COMMAND save_files_test)
 endif()
 
 # Only our own code is built with the sanitizers: fetched SDL2 and Sentry
 # stay as they are (SDL2's shared library will not link with them).
 if(SFE_SANITIZE AND NOT EMSCRIPTEN)
-    foreach(target sf_formats sf_stb sf_logic shadowflare formats_test logic_test inventory_test open_content_test ground_skin_test)
+    foreach(target sf_formats sf_stb sf_logic sf_world shadowflare formats_test logic_test inventory_test open_content_test ground_skin_test world_test save_files_test)
         if(NOT TARGET ${target})
             continue()
         endif()

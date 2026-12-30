@@ -2,16 +2,14 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
-#include <fstream>
-#include <sstream>
 
 #include "core/log.h"
-#include "formats/binary_reader.h"
 #include "game/game.h"
 #include "logic/open_areas.h"
 #include "logic/save_game.h"
 #include "logic/save_seal.h"
 #include "platform/filesystem.h"
+#include "platform/save_files.h"
 
 namespace sf {
 namespace {
@@ -47,9 +45,8 @@ std::string Game::slotFile(int number) const {
 std::vector<int> Game::savedSlots() const {
     std::vector<int> used;
     if (saveFolder_.empty()) return used;
-    std::error_code ec;
     for (int n = 0; n < kSaveSlots; ++n) {
-        if (std::filesystem::exists(slotFile(n), ec)) used.push_back(n);
+        if (saveExists(slotFile(n))) used.push_back(n);
     }
     return used;
 }
@@ -58,9 +55,8 @@ std::vector<int> Game::savedSlots() const {
 // use there is no New Game.
 std::optional<int> Game::freeSlot() const {
     if (saveFolder_.empty()) return std::nullopt;
-    std::error_code ec;
     for (int n = 0; n < kSaveSlots; ++n) {
-        if (!std::filesystem::exists(slotFile(n), ec)) return n;
+        if (!saveExists(slotFile(n))) return n;
     }
     return std::nullopt;
 }
@@ -105,9 +101,16 @@ void Game::saveThumbnail(const std::string& path) {
                             std::clamp(sy - kPictureFeet, 0, kScreenHeight - kPictureHeight), kPictureWidth,
                             kPictureHeight};
         if (SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, kPictureWidth, kPictureHeight, 24, SDL_PIXELFORMAT_RGB24)) {
+            // Put in place in one step, as the save is.
+            const std::string temporary = path + ".tmp";
+            std::error_code ec;
             if (SDL_RenderReadPixels(renderer_, &area, SDL_PIXELFORMAT_RGB24, s->pixels, s->pitch) != 0 ||
-                SDL_SaveBMP(s, path.c_str()) != 0) {
+                SDL_SaveBMP(s, temporary.c_str()) != 0) {
                 log::warn("Could not keep a picture with the save: {}", SDL_GetError());
+                std::filesystem::remove(temporary, ec);
+            } else if (std::filesystem::rename(temporary, path, ec); ec) {
+                log::warn("Could not keep a picture with the save: {}", ec.message());
+                std::filesystem::remove(temporary, ec);
             }
             SDL_FreeSurface(s);
         }
@@ -163,14 +166,11 @@ bool Game::saveGame(bool autosave) {
     }
     save.explored = explored_;
 
-    std::ofstream out(saveFile_, std::ios::binary | std::ios::trunc);
-    out << (plainSaves_ ? save.write() : sealSave(save.write()));
-    if (!out.flush()) {
+    if (!writeSave(saveFile_, plainSaves_ ? save.write() : sealSave(save.write()))) {
         log::warn("Could not write {}", saveFile_);
         showMessage("Could not save");
         return false;
     }
-    out.close();
     log::info("Saved the game to {}", saveFile_);
     saveThumbnail(pictureOf(saveFile_).string());
     showMessage(autosave ? "Autosaved" : "Game saved");
@@ -196,7 +196,8 @@ bool Game::loadGame() {
         std::error_code ec;
         std::filesystem::file_time_type newest{};
         for (const int n : savedSlots()) {
-            const auto when = std::filesystem::last_write_time(slotFile(n), ec);
+            auto when = std::filesystem::last_write_time(slotFile(n), ec);
+            if (ec) when = std::filesystem::file_time_type::min();  // only its copies are left
             if (saveFile_.empty() || when > newest) {
                 saveFile_ = slotFile(n);
                 newest = when;
@@ -230,21 +231,12 @@ bool Game::fitSave(SaveGame& save) const {
 }
 
 bool Game::loadGameFrom(const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) {
-        showMessage("No saved game");
+    OpenedSave opened = openSave(path, plainSaves_);
+    if (!opened.save) {
+        showMessage(opened.found ? "The saved game is damaged" : "No saved game");
         return false;
     }
-    std::ostringstream text;
-    text << in.rdbuf();
-    SaveGame save;
-    try {
-        save = SaveGame::open(text.str(), plainSaves_);
-    } catch (const FormatError& e) {
-        log::warn("{}: {}", path, e.what());
-        showMessage("The saved game is damaged");
-        return false;
-    }
+    SaveGame save = std::move(*opened.save);
     const std::string savedIn = save.scenario;
     if (!fitSave(save)) {
         log::warn("{}: {} ({}) is not in this game's data", path, save.scenario, save.map);
@@ -313,7 +305,7 @@ bool Game::loadGameFrom(const std::string& path) {
     updateCamera();
     saveFile_ = path;  // saving goes back to the same slot
     log::info("Loaded the game from {}", path);
-    showMessage("Game loaded");
+    showMessage(opened.copy > 0 ? "Save damaged: loaded a copy" : "Game loaded");
     return true;
 }
 
