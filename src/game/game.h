@@ -507,6 +507,7 @@ private:
     // map's (fullSize_).
     double zoom() const;
     void zoomBy(int notches);
+    void zoomAndTell(int notches);  // and shows the new zoom
     // How much of the map the screen shows at that zoom, in map pixels.
     int viewWidth() const;
     int viewHeight() const;
@@ -592,6 +593,7 @@ private:
     void useBelt(int x, int y);
     bool beltClick(int x, int y, bool right);
     void renderBelt();
+    void renderBeltKey(int index, const SDL_Rect& cell, bool filled);
     void showMessage(std::string text);
     bool inventoryClick(int x, int y, bool right);
     // Right click equip and unequip (Rules::rightClickEquips).
@@ -1183,6 +1185,10 @@ private:
         // Held actions.
         bool attack = false, use = false, run = false, modifier = false;
         int attackTap = 0;                     // ticks a short press of attack is still remembered
+        int zoom = 0;                          // the way a held zoom button goes: 1 in, -1 out
+        int zoomTicks = 0;                     // how long it has been held
+        Uint64 shakingUntil = 0;               // SDL's clock when the vibration ends
+        float shaking = 0;                     // how strong it is, 0-1
         int useTicks = 0;                      // ticks the stick is ignored for, going to what use was pressed for
         std::optional<std::size_t> useObject;  // held down by use, in world_.control.placements
         bool useHold = false;                  // it has no script of its own: holding it is all
@@ -1217,6 +1223,10 @@ private:
     void padAction(PadAction action, bool down);
     void padArrow(SDL_Keycode key);
     void releasePad();
+    // Shakes the controller being played with: the heavy motor and the
+    // light one, 0-1. A weaker one does not cut a stronger one short.
+    void shakePad(float heavy, float light, int ms);
+    void shakeFromBlow(int damage, bool shielded);
     void closePads();
     void padDisconnected();
     bool padModifierHeld() const { return pad_.inUse && pad_.modifier; }
@@ -1255,7 +1265,7 @@ private:
     // controller with what each button does, and every action below it. Pick
     // an action, then press the button it should be on.
     struct PadRemap {
-        int choice = 0;         // an action, then RESTORE DEFAULTS and BACK
+        int choice = 0;         // an action, then VIBRATION, RESTORE DEFAULTS and BACK
         bool shifted = false;   // the drawing shows the second actions
         int listening = 0;      // ticks left to press a button for the choice
         bool modifierDown = false;  // while listening: the next button gets it as its second action

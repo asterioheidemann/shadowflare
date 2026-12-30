@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <format>
+#include <span>
 
 #include "core/log.h"
 #include "formats/binary_reader.h"
@@ -1482,10 +1483,81 @@ void Game::renderBelt() {
                 drawItemPicture(*item->def, r);
                 drawItemCount(*item, r);
             }
-            if (panel) continue;
-            // Its key, small in the bottom right corner, as on the original's panel.
-            drawText(renderer_, r.x + r.w - 6, r.y + r.h - 8, std::to_string(row * Inventory::kBeltWidth + col + 1),
-                     {200, 190, 160, 255}, 1);
+            renderBeltKey(row * Inventory::kBeltWidth + col, r, inventory_.beltAt(col, row).has_value());
+        }
+    }
+}
+
+// What uses a belt cell, on a small bronze plate over its bottom right
+// corner, where the panel's picture has the number of its key: that number,
+// or while a controller is playing the button that Settings::pad gives it.
+// Ours: with the mouse and keyboard, original mode has the bare panel. The
+// cell's top left corner is left for how many there are.
+void Game::renderBeltKey(int index, const SDL_Rect& cell, bool filled) {
+    const PadBindings& pad = settings_.pad;
+    const auto action = static_cast<PadAction>(static_cast<int>(PadAction::Belt1) + index);
+    const auto slot = pad_.inUse ? pad.find(action) : std::nullopt;
+    if (!slot && hasPanelArt() && (originalMode() || !filled)) return;  // the panel's own number does
+
+    constexpr SDL_Color kBronze{214, 184, 120, 255}, kBright{255, 226, 140, 255}, kDull{128, 112, 82, 255};
+    SDL_Color color = filled ? kBronze : kDull;
+    if (slot) {
+        // Dull where the button does something else just now, and bright
+        // while the second actions' button is held for it.
+        PadAction now = pad.at(slot->button, pad_.modifier);
+        if (now == PadAction::None) now = pad.at(slot->button, false);
+        const bool ready = padContext() == PadContext::World && (now == action || !pad_.modifier);
+        if (!ready) color = kDull;
+        else if (filled && pad_.modifier) color = kBright;
+    }
+
+    // An arrow of the d-pad, the two panes of View and the lines of Menu,
+    // as rows of pixels; the other buttons go by their letters.
+    std::span<const std::string_view> picture;
+    static constexpr std::string_view kUp[] = {"...#...", "..###..", ".#####.", "#######"};
+    static constexpr std::string_view kDown[] = {"#######", ".#####.", "..###..", "...#..."};
+    static constexpr std::string_view kLeft[] = {"...#", "..##", ".###", "####", ".###", "..##", "...#"};
+    static constexpr std::string_view kRight[] = {"#...", "##..", "###.", "####", "###.", "##..", "#..."};
+    static constexpr std::string_view kView[] = {"####..", "#..#..", "#.####", "####.#", "..#..#", "..####"};
+    static constexpr std::string_view kMenu[] = {"######", "......", "######", "......", "######"};
+    std::string text, before;
+    if (!slot) {
+        text = pad_.inUse ? "-" : std::to_string(index + 1);
+    } else {
+        if (slot->shifted) before = std::string(PadBindings::label(pad.modifier())).substr(0, 2);
+        switch (slot->button) {
+            case PadButton::Up: picture = kUp; break;
+            case PadButton::Down: picture = kDown; break;
+            case PadButton::Left: picture = kLeft; break;
+            case PadButton::Right: picture = kRight; break;
+            case PadButton::View: picture = kView; break;
+            case PadButton::Menu: picture = kMenu; break;
+            default: text = PadBindings::label(slot->button); break;
+        }
+    }
+    const int glyphW = picture.empty() ? textWidth(text, 1) : static_cast<int>(picture.front().size());
+    const int glyphH = picture.empty() ? textHeight(1) : static_cast<int>(picture.size());
+    const int beforeW = before.empty() ? 0 : textWidth(before, 1) + 2;
+    const int w = std::max(11, beforeW + glyphW + 4);
+    constexpr int h = 11;
+    const SDL_Rect plate{cell.x + 30 - w, cell.y + 30 - h, w, h};
+    frame(renderer_, plate, {18, 13, 9, 225}, {104, 82, 46, 255});
+    int x = plate.x + (w - beforeW - glyphW) / 2;
+    if (!before.empty()) {
+        drawText(renderer_, x, plate.y + 3, before, color, 1);
+        x += beforeW;
+    }
+    const int y = plate.y + (h - glyphH) / 2;
+    if (picture.empty()) {
+        drawText(renderer_, x, y, text, color, 1);
+        return;
+    }
+    SDL_SetRenderDrawColor(renderer_, color.r, color.g, color.b, color.a);
+    for (std::size_t py = 0; py < picture.size(); ++py) {
+        for (std::size_t px = 0; px < picture[py].size(); ++px) {
+            if (picture[py][px] != '#') continue;
+            const SDL_Rect dot{x + static_cast<int>(px), y + static_cast<int>(py), 1, 1};
+            SDL_RenderFillRect(renderer_, &dot);
         }
     }
 }

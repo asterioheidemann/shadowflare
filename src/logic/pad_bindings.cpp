@@ -47,10 +47,13 @@ constexpr std::array<Name, kPadActions> kActions{{
     {"map", "MAP"},
     {"menu", "SETTINGS MENU"},
     {"save", "SAVE GAME"},
+    {"zoom_in", "ZOOM IN"},
+    {"zoom_out", "ZOOM OUT"},
     {"modifier", "2ND ACTION (HOLD)"},
 }};
 
 constexpr std::string_view kShiftedPrefix = "mod+";
+constexpr std::string_view kNoButton = "-";
 
 template <typename Table>
 std::optional<std::size_t> indexOf(const Table& table, std::string_view key) {
@@ -74,6 +77,7 @@ PadBindings::PadBindings() {
     constexpr std::pair<B, A> shifted[] = {
         {B::Up, A::Belt5}, {B::Right, A::Belt6}, {B::Down, A::Belt7}, {B::Left, A::Belt8}, {B::A, A::Mine},
         {B::X, A::WeaponSet}, {B::Y, A::CompanionJump}, {B::B, A::CompanionDash}, {B::View, A::Map}, {B::Menu, A::Save},
+        {B::RB, A::ZoomIn}, {B::LB, A::ZoomOut},
     };
     for (const auto& [button, action] : plain) slot({button, false}) = action;
     for (const auto& [button, action] : shifted) slot({button, true}) = action;
@@ -114,8 +118,8 @@ std::string PadBindings::write() const {
     std::string out;
     for (std::size_t a = 0; a < kPadActions; ++a) {
         const auto at = find(static_cast<PadAction>(a));
-        if (!at) continue;
-        out += std::format("{}{}:{}{}", out.empty() ? "" : ",", kActions[a].key, at->shifted ? kShiftedPrefix : "", key(at->button));
+        out += std::format("{}{}:{}{}", out.empty() ? "" : ",", kActions[a].key, at && at->shifted ? kShiftedPrefix : "",
+                           at ? key(at->button) : kNoButton);
     }
     return out;
 }
@@ -123,6 +127,7 @@ std::string PadBindings::write() const {
 PadBindings PadBindings::parse(std::string_view text) {
     PadBindings b;
     b.clear();
+    std::array<bool, kPadActions> named{};
     while (!text.empty()) {
         const auto comma = text.find(',');
         const auto item = text.substr(0, comma);
@@ -130,15 +135,23 @@ PadBindings PadBindings::parse(std::string_view text) {
         const auto colon = item.find(':');
         if (colon == std::string_view::npos) return {};
         const auto action = indexOf(kActions, item.substr(0, colon));
+        if (!action || named[*action]) return {};
+        named[*action] = true;
         auto name = item.substr(colon + 1);
+        if (name == kNoButton) continue;
         const bool shifted = name.starts_with(kShiftedPrefix);
         if (shifted) name.remove_prefix(kShiftedPrefix.size());
         const auto on = button(name);
-        if (!action || !on || b.find(static_cast<PadAction>(*action)) || b.at(*on, shifted) != PadAction::None) return {};
+        if (!on || b.at(*on, shifted) != PadAction::None) return {};
         b.slot({*on, shifted}) = static_cast<PadAction>(*action);
     }
     const auto mod = b.find(PadAction::Modifier);
     if (!mod || mod->shifted || b.at(mod->button, true) != PadAction::None || !b.find(PadAction::Menu)) return {};
+    for (const PadAction added : {PadAction::ZoomIn, PadAction::ZoomOut}) {
+        if (named[static_cast<std::size_t>(added)]) continue;
+        const PadSlot home = *PadBindings().find(added);
+        if (home.button != mod->button && b.at(home.button, home.shifted) == PadAction::None) b.slot(home) = added;
+    }
     return b;
 }
 

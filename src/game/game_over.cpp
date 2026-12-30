@@ -48,6 +48,7 @@ void box(SDL_Renderer* renderer, const SDL_Rect& r, SDL_Color fill, SDL_Color ed
 }  // namespace
 
 void Game::fall() {
+    shakePad(1.0f, 0.8f, 700);
     if (fallTicks_ || !player_) return;
     log::info("The player was defeated (tick {})", ticks_);
     fallTicks_ = 0.0;
