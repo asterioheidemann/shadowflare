@@ -97,7 +97,7 @@ key: ShadowFlare.exe reads Alt with its other keys (the table at
 name of an item shows only under the pointer (0x40ee70). X stays the
 manual's special items window.
 
-Also ours: the scroll wheel zooms the world, 10% a notch, from 100% (the
+Also ours: the scroll wheel (or a [controller](#controller)) zooms the world, 10% a notch, from 100% (the
 original's 640 x 480 view) out to 50%, which shows twice as much of the
 map each way; scrolling towards you zooms out and away zooms back in. The
 panel, the windows, the pointer and the names over characters keep their
@@ -146,7 +146,7 @@ one it would be is lit, with its name.
 | Y | companion active / inactive | companion jumps |
 | B | run while held | companion dashes |
 | RT | cast the chosen spell, or attack | |
-| LB / RB | previous / next spell, the attack among them | |
+| LB / RB | previous / next spell, the attack among them | zoom out / in (held: keeps going) |
 | Up, right, down, left | belt items 1-4 | belt items 5-8 |
 | View | items window | map |
 | Menu | Settings Menu | save |
@@ -154,6 +154,18 @@ one it would be is lit, with its name.
 
 LT also shows the names of the items on the ground, as Alt does. Loading
 (F11) has no button, so it cannot be pressed by mistake.
+
+The controller shakes when the hero is hurt, harder and longer the more
+health the blow takes, with a light buzz for one the Energy Shield takes
+and a long shake when the hero falls. Only the controller being played
+with shakes. VIBRATION on the CONTROLLER BUTTONS screen turns it off; it
+is kept in `options.txt` (`vibration=`).
+
+Each belt item has a small plate with what uses it: its key (1-8), or
+while the controller is playing, the button it is on, following any change
+made to the buttons. With LT held, the ones it reaches light up and the
+others dim; all are dim while a window or menu has the buttons. Original
+mode leaves the panel as it is with the mouse and keyboard.
 
 In menus and message boxes the d-pad or left stick chooses, A is Enter and
 B is Esc; LB and RB turn the Settings Menu's tabs. Over windows the d-pad
@@ -168,13 +180,15 @@ what the buttons do in the world. It shows a controller with each button's
 action beside it. Choose an action, then press its new button; hold LT
 first to make it that button's second action. The two actions change
 places. Status, magic, special items and the mission list start without a
-button and can be given one. The mouse works too: click an action, then a
+button and can be given one. An `options.txt` from before the zoom had
+buttons gets them on LT+LB and LT+RB where those are free. The mouse works too: click an action, then a
 button on the drawing. The choices are kept in `options.txt` (`pad=`). The
 buttons in menus and windows are fixed.
 
 For scripted runs, `--press` and `--click <tick>:press:` take `pad:+a` and
 `pad:-a` (press and let go of a button), `pad:lx=-0.5` (an axis: lx, ly,
-rx, ry) and `pad:remove`.
+rx, ry) and `pad:remove`. Such a controller has no motors: the log says
+when it would shake.
 
 ## Missions
 

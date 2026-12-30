@@ -19,6 +19,7 @@ namespace {
 constexpr float kStickDead = 0.25f;          // of the stick's travel
 constexpr int kTriggerDown = 12000, kTriggerUp = 8000;  // of 32767
 constexpr int kRepeatFirst = 8, kRepeatNext = 2;  // ticks between an arrow's repeats
+constexpr int kZoomRepeatFirst = 8, kZoomRepeatNext = 4;  // the same for a held zoom button
 constexpr int kTapTicks = 6;                 // a tap of attack waits this long for the hero to be free
 constexpr int kUseTicks = kTicksPerSecond;
 constexpr double kUseRange = 700.0;          // world units
@@ -138,7 +139,7 @@ bool Game::padEvent(const SDL_Event& event) {
             }
             pad_.open[id] = c;
             const char* name = SDL_GameControllerName(c);
-            log::info("Controller connected: {}", name ? name : "unnamed");
+            log::info("Controller connected: {}{}", name ? name : "unnamed", SDL_GameControllerHasRumble(c) ? "" : " (it cannot vibrate)");
             if (ticks_ > 0) showMessage("Controller connected");
             return true;
         }
@@ -212,9 +213,35 @@ void Game::releasePad() {
     pad_.sticks.fill(0);
     pad_.down.fill(false);
     pad_.attack = pad_.use = pad_.run = pad_.modifier = false;
-    pad_.attackTap = pad_.useTicks = 0;
+    pad_.attackTap = pad_.useTicks = pad_.zoom = 0;
     pad_.useObject.reset();
     pad_.arrow = 0;
+}
+
+void Game::shakePad(float heavy, float light, int ms) {
+    if (!settings_.vibration || !pad_.inUse || !pad_.active) return;
+    const Uint64 now = SDL_GetTicks64();
+    const float strength = std::max(heavy, light);
+    if (now < pad_.shakingUntil && strength < pad_.shaking) return;
+    pad_.shaking = strength;
+    pad_.shakingUntil = now + static_cast<Uint64>(ms);
+    const auto it = pad_.open.find(*pad_.active);
+    if (it == pad_.open.end()) {
+        // A scripted run's controller has no motors, so the log tells.
+        log::info("Vibration: heavy {:.2f}, light {:.2f}, {} ms", heavy, light, ms);
+        return;
+    }
+    auto motor = [](float v) { return static_cast<Uint16>(std::clamp(v, 0.0f, 1.0f) * 65535.0f); };
+    SDL_GameControllerRumble(it->second, motor(heavy), motor(light), static_cast<Uint32>(ms));
+}
+
+// Harder and longer the more of the hero's health it takes; one the Energy
+// Shield takes is only a light buzz.
+void Game::shakeFromBlow(int damage, bool shielded) {
+    if (damage <= 0) return;
+    const float share = std::min(1.0f, static_cast<float>(damage) / static_cast<float>(std::max(1, playerMaxHp())));
+    if (shielded) shakePad(0, 0.35f, 120);
+    else shakePad(std::min(1.0f, 0.3f + share * 2.5f), std::min(0.8f, 0.2f + share * 1.5f), 130 + static_cast<int>(std::min(share, 0.4f) * 600.0f));
 }
 
 // The one playing went away: its batteries, most likely. The Settings Menu
@@ -307,6 +334,7 @@ void Game::padButton(PadButton button, bool down) {
                 closeAreaMap();
                 return;
             }
+            if (const PadAction second = settings_.pad.at(button, true); pad_.modifier && (second == PadAction::ZoomIn || second == PadAction::ZoomOut)) break;
             if (button == PadButton::LB || button == PadButton::RB) {
                 padSwitchWindow(button == PadButton::LB ? -1 : 1);
                 return;
@@ -327,6 +355,18 @@ void Game::padAction(PadAction action, bool down) {
     switch (action) {
         case A::Modifier: pad_.modifier = down; return;
         case A::Run: pad_.run = down; return;
+        case A::ZoomIn:
+        case A::ZoomOut: {
+            const int way = action == A::ZoomIn ? 1 : -1;
+            if (down) {
+                pad_.zoom = way;
+                pad_.zoomTicks = 0;
+                zoomAndTell(way);
+            } else if (pad_.zoom == way) {
+                pad_.zoom = 0;
+            }
+            return;
+        }
         case A::Attack:
             pad_.attack = down;
             if (down) pad_.attackTap = kTapTicks;
@@ -410,6 +450,11 @@ void Game::tickPad() {
                                        SDL_FPoint{static_cast<float>(spots.front().x), static_cast<float>(spots.front().y)};
     }
     const bool world = context == PadContext::World || context == PadContext::Map;
+    if (!world) {
+        pad_.zoom = 0;
+    } else if (pad_.zoom && ++pad_.zoomTicks >= kZoomRepeatFirst && (pad_.zoomTicks - kZoomRepeatFirst) % kZoomRepeatNext == 0) {
+        zoomAndTell(pad_.zoom);
+    }
     const float x = pad_.sticks[0], y = pad_.sticks[1];
     const float push = std::hypot(x, y);
     if (world && push > kStickDead) {

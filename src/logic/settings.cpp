@@ -95,6 +95,7 @@ std::string Settings::write() const {
     out += std::format("widescreen={}\n", widescreen ? 1 : 0);
     out += std::format("autosave={}\n", autosave ? 1 : 0);
     out += std::format("pad={}\n", pad.write());
+    out += std::format("vibration={}\n", vibration ? 1 : 0);
     return out;
 }
 
@@ -164,6 +165,7 @@ Settings Settings::parse(std::string_view text) {
         else if (key == "item_names") s.itemNames = v != 0;
         else if (key == "widescreen") s.widescreen = v != 0;
         else if (key == "autosave") s.autosave = v != 0;
+        else if (key == "vibration") s.vibration = v != 0;
     }
     return s;
 }

@@ -1109,6 +1109,16 @@ void testPadBindings() {
     s.pad = b;
     check(sf::Settings::parse(s.write()).pad == b, "changed controller buttons are kept in the options");
 
+    s.vibration = false;
+    check(!sf::Settings::parse(s.write()).vibration && sf::Settings::parse("").vibration, "the controller's vibration is on, and kept off once turned off");
+
+    // options.txt from before the zoom had buttons.
+    const auto older = sf::PadBindings::parse("use:a,status:mod+rb,menu:menu,modifier:lt");
+    check(older.at(B::LB, true) == A::ZoomOut && older.at(B::RB, true) == A::Status && !older.find(A::ZoomIn),
+          "older controller buttons gain the zoom where its buttons are free");
+    check(sf::PadBindings::parse(older.write()) == older, "an action left without a button stays so");
+    check(!sf::PadBindings::parse("menu:menu,modifier:lb").find(A::ZoomOut), "the zoom does not go on the modifier");
+
     sf::PadBindings m;
     check(!m.assign(A::Magic, {B::Menu, false}) && !m.assign(A::Magic, {B::LT, false}) && m == defaults, "Menu and the modifier keep a button");
     check(!m.assign(A::Attack, {B::LT, true}) && !m.assign(A::Modifier, {B::A, true}) && !m.assign(A::Mine, {B::LT, false}) && m == defaults,

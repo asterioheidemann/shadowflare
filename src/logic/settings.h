@@ -83,6 +83,8 @@ struct Settings {
     // Ours: what a game controller's buttons do (the CONTROLLER BUTTONS
     // screen, src/game/pad_remap.cpp).
     PadBindings pad;
+    // Ours: the controller shakes when the hero is hurt (the same screen).
+    bool vibration = true;
 
     // How wide the view is on a screen of this many pixels, kViewHeight
     // high: the original's 640 at 4:3 or narrower and when `wide` is off.

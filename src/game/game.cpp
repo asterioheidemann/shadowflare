@@ -647,6 +647,12 @@ void Game::zoomBy(int notches) {
     saveSettings();
 }
 
+void Game::zoomAndTell(int notches) {
+    if (!world_.map || !world_.rules.zoomOut || notches == 0) return;
+    zoomBy(notches);
+    showMessage(std::format("Zoom {}%", settings_.zoom));
+}
+
 // The keys follow the manual's Shortcut Keys page (see docs/controls.md).
 void Game::handleEvent(const SDL_Event& event) {
     const DeliverAfter deliver{*this};
@@ -688,10 +694,7 @@ void Game::handleEvent(const SDL_Event& event) {
             // Away from the player zooms in, towards them out (ours; the
             // original has nothing on the wheel).
             const int notches = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -event.wheel.y : event.wheel.y;
-            if (world_.map && world_.rules.zoomOut && notches != 0) {
-                zoomBy(notches);
-                showMessage(std::format("Zoom {}%", settings_.zoom));
-            }
+            zoomAndTell(notches);
             break;
         }
         case SDL_KEYDOWN:
@@ -1537,7 +1540,9 @@ void Game::hurtPlayer(int damage, bool magic, Actor* attacker, bool flinch) {
         playSound(0x3c, player_->x, player_->y);
     }
     // Energy Shield takes blows out of MP while there is any.
-    if (!magic && spellOn(kEnergyShield) && playerMp_ > 0) {
+    const bool shielded = !magic && spellOn(kEnergyShield) && playerMp_ > 0;
+    shakeFromBlow(damage, shielded);
+    if (shielded) {
         playerMp_ = std::max(0, playerMp_ - damage);
     } else {
         playerHp_ -= damage;
