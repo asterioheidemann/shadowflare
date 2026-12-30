@@ -121,6 +121,13 @@ view. For scripted runs, `--widescreen` turns it on and `--window <w>x<h>`
 sets the window's size; `--click` and `--pointer` then count from the left
 of the wide view.
 
+When the window is not a whole number of times the view's size (1080p is
+2.25 times), a frame is drawn at the next whole number (3 times) and shrunk
+smoothly onto the window (`Game::canvas`), so every pixel of the art comes
+out the same size, with only its edges softened by part of a screen pixel.
+At whole sizes (960 or 1440 high) it is drawn straight to the window. Print
+Screen saves the picture before it is shrunk.
+
 Changed from before: F9 used to load (now F11), N and P used to switch
 maps (now Page Down / Page Up only), and WASD no longer walks (S is the
 status window).
@@ -223,11 +230,18 @@ mode does what the original does. The code is in `src/game/game_over.cpp`.
 
 Esc during play opens it; Options on the title menu opens the same rows
 without the save and exit ones. Up/Down choose a row, Left/Right or a click
-change it, Enter steps through it or does it.
+change it, Enter steps through it or does it. The settings are in groups
+(Image, Mouse, Sound, Game), and what opens a window or leaves the game is on
+plates below them, where Left/Right go from one to the next. The menu, its
+question, the Help window and Controller Buttons are carved stone in an iron
+and bronze frame like the game's other windows. The engine draws the stone
+itself (`src/render/stone.cpp`), so it is the same with either art.
 
 | Row | What it does here |
 |---|---|
 | Screen Mode at Start | WINDOW or FULL (full-screen desktop). Ours takes effect at once as well as at the next start. |
+| Widescreen | ours: ON shows more of the map to each side on a wide screen or window, OFF (the default) keeps the original's 4:3 view; see [Keys](#keys). Dimmed in original mode. |
+| Art | ours: ORIGINAL or OURS, the art the original game is drawn with; F12 swaps it too. Only shown when playing with the original files. |
 | Semi-transparent Player | ON draws a faint copy of the hero over walls and trees that hide them |
 | Semi-transparent Shadow | OFF draws shadows solid black |
 | Display Darkness | ON darkens ruins, caves and towers beyond the light round the hero, lamps and glowing monsters, as the original does |
@@ -238,9 +252,7 @@ change it, Enter steps through it or does it.
 | Eff. Volume, BGM Volume | sliders from 0 (silent) to 10, as the original's. Left/Right move a step; click or drag along the bar. The music changes as it plays; effects take the new volume from the next one. Saved in options.txt. |
 | Original Mode | ours: play by the original's rules, bugs included (see `src/logic/rules.h`). Off by default; new games use this, a saved game keeps its own. |
 | Autosave in Town | ours: ON (the default) saves the game, with "Autosaved" on screen, whenever the hero comes into a town from another area: on foot, by warp gate or by Transport. It saves into the hero's own slot (the one last saved or loaded), or the first free one if the hero has never saved. A town is an area's own, the scenario Transport leads to (scenario + 0x60), so the Caravan, Sena's Small Shrine and the Tower of Ordeal's rest floors count too. The original has no autosave, so original mode turns it off and dims the row. Saved in options.txt. |
-| Widescreen | ours: ON shows more of the map to each side on a wide screen or window, OFF (the default) keeps the original's 4:3 view; see [Keys](#keys). Dimmed in original mode. |
 | Controller Buttons | ours: opens the screen that changes what a controller's buttons do (see [Controller](#controller)). |
-| Art | ours: ORIGINAL or OURS, the art the original game is drawn with; F12 swaps it too. Only shown when playing with the original files. |
 | Mission List | opens the mission list |
 | Map | opens the area map, as N does |
 | Help | the keyboard help window |
@@ -267,7 +279,7 @@ and this tab. Original mode turns every cheat off and dims its row.
 | Show FPS | ON shows the frames drawn in the last second in the top left corner, in every mode. Off by default; saved as `show_fps`. |
 
 To add an option or cheat: give it an `OptionRow` on the Debug tab in
-`src/game/options.cpp` and a field in `Settings` (`src/logic/settings.h`). A
+`src/game/options.cpp`, with its group in `optionGroup`, and a field in `Settings` (`src/logic/settings.h`). A
 cheat must do nothing in original mode.
 
 The options are kept in `options.txt` next to the saves in SDL's settings

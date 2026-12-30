@@ -130,6 +130,7 @@ add_executable(shadowflare
     src/platform/audio.cpp
     src/platform/crash_log.cpp
     src/render/sprite_cache.cpp
+    src/render/stone.cpp
     src/game/skin.cpp
     src/game/game.cpp
     src/game/items.cpp

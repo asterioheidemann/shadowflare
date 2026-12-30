@@ -50,6 +50,7 @@
 #include "world/world.h"
 #include "world/world_events.h"
 #include "render/sprite_cache.h"
+#include "render/stone.h"
 
 namespace sf {
 
@@ -476,6 +477,12 @@ private:
     int panelX(int x) const { return x < kPanelSeam ? x : std::max(kPanelSeam, x - rightX()); }
     // Follows the window's shape and the setting, once a frame.
     void updateScreenShape();
+    // What a frame is drawn to when the window is not a whole number of
+    // times the view's size: the view at the next whole number, which is
+    // then shrunk smoothly onto the window, so every pixel of the art comes
+    // out the same size and still sharp. Null when it is not needed.
+    SDL_Texture* canvas();
+    void renderFrame(double interpolation);  // all of a frame but showing it
     // While it lives, drawing and the pointer (pointerPosition, mouseAt)
     // are in the coordinates of a window that starts at `x`.
     class Placed {
@@ -1113,9 +1120,33 @@ private:
     std::string optionStepperText(OptionRow row) const;
     void stepOption(OptionRow row, int by, bool wrap = false);
     void switchOptionsTab(int by);
-    SDL_Rect optionsTabRect(int tab);
+    // Where everything on the menu is, worked out from its rows: settings in
+    // groups, each in a well of its own, and what does something once
+    // chosen on plates below.
+    struct OptionsLayout {
+        SDL_Rect panel{};
+        StoneWindow stone;
+        std::vector<SDL_Rect> rows;  // as optionRows
+        std::vector<bool> plate;     // whether each is a plate
+        struct Title {
+            const char* text;
+            int x, y;
+        };
+        std::vector<Title> titles;
+        int noteY = 0;
+    };
+    OptionsLayout optionsLayout();
+    static const char* optionGroup(OptionRow row);  // null for a plate
+    void renderOptionRows(const OptionsLayout& layout);
+    std::array<SDL_Rect, 2> optionsTabRects(const SDL_Rect& panel);
+    // A stone window (render/stone.h) with its top left corner here. Kept
+    // once made, as long as it stays the same.
+    void drawStone(const StoneWindow& window, int x, int y);
+    // The game's text with its shadow, and centred on x.
+    void carvedText(int x, int y, std::string_view text, SDL_Color color);
+    void carvedTextCentred(int x, int y, std::string_view text, SDL_Color color);
     std::vector<std::string> optionChoices(OptionRow row, int& chosen) const;
-    SDL_Rect optionChoiceRect(int row, int choice);
+    SDL_Rect optionChoiceRect(const OptionsLayout& layout, int row, int choice);
     void setOption(OptionRow row, int index);
     void chooseOption(OptionRow row);
     // The YES / NO question before SAVE AND RETURN TO TITLE and SAVE AND
@@ -1538,6 +1569,9 @@ private:
     int worldTextureW_ = 0, worldTextureH_ = 0;
     bool fullSize_ = false;
     int screenWidth_ = kScreenWidth;
+    int outputW_ = 0, outputH_ = 0;  // the window's, in its own pixels
+    TexturePtr canvas_;
+    int canvasW_ = 0, canvasScale_ = 0;
     int placedX_ = 0;  // where the window being drawn starts (Placed)
     int shotWidth_ = 0, shotHeight_ = 0;  // the view's size while the area map's picture is drawn (else 0)
 
@@ -1559,6 +1593,7 @@ private:
     int fpsFrames_ = 0, fps_ = 0;
     // The volume slider row being dragged with the mouse, or -1.
     int optionsDrag_ = -1;
+    std::vector<std::pair<StoneWindow, TexturePtr>> stones_;  // drawStone's
     bool helpOpen_ = false;
     int hurtPercent_ = -1;  // --hurt
     bool runMode_ = false;  // R or the RUN button: run instead of walk
