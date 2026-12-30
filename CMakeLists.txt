@@ -96,6 +96,7 @@ add_library(sf_logic STATIC
     src/logic/card_game.cpp
     src/logic/settings.cpp
     src/logic/pad_bindings.cpp
+    src/logic/item_info.cpp
     src/logic/item_labels.cpp
     src/logic/partner.cpp
     src/logic/lighting.cpp

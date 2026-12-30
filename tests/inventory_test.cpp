@@ -10,6 +10,7 @@
 #include "formats/binary_reader.h"
 #include "formats/open_content.h"
 #include "logic/inventory.h"
+#include "logic/item_info.h"
 #include "logic/loot.h"
 #include "logic/partner.h"
 #include "logic/open_areas.h"
@@ -1108,6 +1109,86 @@ void testGiantStorageSave() {
           "each page keeps its own items where they were");
 }
 
+// The item box's text: every bonus is there, however many lines it takes.
+void testItemNotes() {
+    sf::Item item{&kSword};
+    item.modifiers.fill(12);
+    item.elementModifiers.fill(3);
+    const auto bonuses = sf::itemBonuses(item);
+    // All but high damage, which has no name, and the eight elements.
+    check(bonuses.size() == sf::ItemDef::kModifierCount - 1 + 8, "every bonus has a note");
+    const auto lines = sf::wrapNotes(bonuses, 50);
+    std::size_t next = 0;
+    for (const auto& line : lines) {
+        std::size_t length = 0;
+        for (const std::size_t i : line) {
+            check(i == next++, "notes stay in order, none left out");
+            length += bonuses[i].text.size() + (length ? 2 : 0);
+        }
+        check(length <= 50, "no line is longer than asked");
+    }
+    check(next == bonuses.size() && lines.size() > 1, "the last bonus is there too");
+    check(sf::wrapNotes({}, 50).empty(), "nothing to say takes no lines");
+    item.unidentified = true;
+    check(sf::itemBonuses(item).empty() && sf::itemStats(item).empty(), "an unidentified item keeps its secrets");
+}
+
+void testCompareWithWorn() {
+    auto has = [](const sf::ItemComparison& c, const char* text, int better) {
+        return std::ranges::any_of(c.changes, [&](const sf::ItemNote& n) { return n.text == text && n.better == better; });
+    };
+    sf::Inventory inv;
+    sf::Item better{&kSword};
+    better.modifiers[sf::ItemDef::kModAttack] = 5;
+    better.modifiers[sf::ItemDef::kModMaxHp] = -10;
+    better.modifiers[sf::ItemDef::kModLifeRecovery] = 8;
+    better.elementModifiers[0] = 2;
+    check(!sf::compareWithWorn(inv, better), "nothing to compare with an empty slot");
+    check(!sf::compareWithWorn(inv, {&kTablet}), "nothing to compare a tablet with");
+
+    inv.equip(Slot::Weapon, {&kSword});
+    auto c = sf::compareWithWorn(inv, better);
+    check(c && c->known && c->worn == &*inv.equipped(Slot::Weapon), "compared with the worn sword");
+    check(c && c->changes.size() == 4 && has(*c, "ATK+5", 1) && has(*c, "HP-10", -1) && has(*c, "REGEN+0.8%/s", 1) &&
+              has(*c, "FIRE+2", 1),
+          "what gets better and worse");
+    c = sf::compareWithWorn(inv, {&kSword});
+    check(c && c->known && c->changes.empty(), "the same sword changes nothing");
+
+    auto unknown = better;
+    unknown.unidentified = true;
+    c = sf::compareWithWorn(inv, unknown);
+    check(c && !c->known && c->changes.empty(), "an unidentified item is not given away");
+
+    // A two-handed weapon hides the shield, and its bonuses go.
+    sf::Item shield{&kShield};
+    shield.modifiers[sf::ItemDef::kModMaxMp] = 30;
+    inv.equip(Slot::Shield, shield);
+    c = sf::compareWithWorn(inv, {&kGreatSword});
+    check(c && has(*c, "ATK-20", -1) && has(*c, "MP-30", -1) && has(*c, "SHIELD UNUSED", -1), "a great sword costs the shield");
+    inv.equip(Slot::Weapon, {&kGreatSword});
+    c = sf::compareWithWorn(inv, {&kSword});
+    check(c && has(*c, "ATK+20", 1) && has(*c, "MP+30", 1), "and a one-handed one brings it back");
+
+    // Lighter is better, and a broken item gives nothing.
+    auto heavy = kSword;
+    heavy.weight = 50;
+    heavy.durability = 10;
+    sf::Item broken{&heavy};
+    broken.wear = 10;
+    sf::Inventory other;
+    other.equip(Slot::Weapon, broken);
+    c = sf::compareWithWorn(other, {&kSword});
+    check(c && c->changes.size() == 2 && has(*c, "ATK+20", 1) && has(*c, "WT-50", 1), "against a broken, heavy sword");
+
+    // Accessories: nothing while a place is free, then the first one.
+    for (const Slot s : {Slot::Accessory1, Slot::Accessory2, Slot::Accessory3}) other.equip(s, {&kRing});
+    check(!sf::compareWithWorn(other, {&kRing}), "a free accessory place");
+    other.equip(Slot::Accessory4, {&kRing});
+    c = sf::compareWithWorn(other, {&kRing});
+    check(c && c->worn == &*other.equipped(Slot::Accessory1), "the accessory a right click would replace");
+}
+
 int main() {
     testSpecialItems();
     testItemSounds();
@@ -1132,6 +1213,8 @@ int main() {
     testWeaponSets();
     testGoldSplit();
     testGiantStorageSave();
+    testItemNotes();
+    testCompareWithWorn();
     if (failures == 0) std::puts("all inventory tests passed");
     return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

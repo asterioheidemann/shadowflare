@@ -38,6 +38,18 @@ over a warehouse item shows the same box as in the bag, in both modes.
 What a click picks when things overlap is set by Click Priority in the
 Settings Menu, and how far from the cursor it reaches by Click Range.
 
+Pointing at a weapon, armour or accessory in the bag or a warehouse also
+shows, beside its box, the one worn now that it would replace, and under
+its own description what wearing it would change: green for better, red for
+worse. The changes are counted as the game counts what is worn, so a broken
+item gives nothing and a two-handed weapon loses the shield's bonuses. With
+all four accessory places taken it is compared with the first, the one a
+right click replaces; with the slot empty there is nothing to compare.
+Nothing is compared while either item is unidentified. That is ours
+(`compareItems`); original mode shows only the item's own box. In both
+modes the box takes as many lines as the item's bonuses need
+(`src/logic/item_info.cpp`).
+
 The pointer is the original's (`System/Common/Pattern/System.njp`
 pattern 0, or 1 with a question mark while Identify waits for an item),
 or the open pack's own (`tools/art/pointer.py`). With Click Range on, a
