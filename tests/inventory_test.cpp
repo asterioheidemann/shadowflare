@@ -1089,6 +1089,113 @@ void testGoldSplit() {
     check(!sf::splitGold(stock.goods, 1, 1, &kGold, hand), "only gold splits");
 }
 
+// Stacks of consumables, and gold past 10000 (Rules::stackItems).
+void testStacks() {
+    sf::ItemDef tablet = kTablet;
+    tablet.effect[0] = 1;
+    sf::ItemDef capsule = tablet;
+    capsule.code = 10000000;
+    const auto limits = sf::StackLimits::ours();
+    auto fresh = [&] {
+        sf::Inventory inv;
+        inv.setGoldDef(&kGold);
+        inv.setStackLimits(limits);
+        return inv;
+    };
+
+    sf::Inventory inv = fresh();
+    for (int i = 0; i < 100; ++i) check(inv.add({&tablet}), "a hundred tablets go in the bag");
+    check(inv.bag().size() == 2 && inv.bag()[0].item.count == 99 && inv.bag()[1].item.count == 1, "99 in a stack, then a new one");
+    check(inv.add({&capsule}) && inv.bag().size() == 3, "another consumable has its own stack");
+    check(inv.add({&kRing}) && inv.add({&kRing}) && inv.bag().size() == 5, "accessories do not stack");
+    check(inv.use(0) == &tablet && inv.bag()[0].item.count == 98 && inv.bag().size() == 5, "using one leaves the rest");
+    check(inv.removeOne(Class::Consumable, tablet.code) && inv.bag()[0].item.count == 97, "a script takes one, not the stack");
+    inv.clear();
+    check(inv.stackLimits().consumable == 99, "clear keeps the limits");
+
+    // A full bag still takes what fits a stack, all or nothing.
+    inv.add({&tablet, 95});
+    for (int i = 0; i < 35; ++i) check(inv.add({&kRing}), "rings fill the bag");
+    check(!inv.add({&tablet, 5}) && inv.bag()[0].item.count == 95, "five do not fit and nothing changes");
+    check(inv.add({&tablet, 4}) && inv.bag()[0].item.count == 99 && !inv.add({&tablet}), "four do");
+
+    // By hand.
+    inv = fresh();
+    inv.addAt({&tablet, 90}, 0, 0);
+    inv.addAt({&capsule, 2}, 1, 0);
+    std::optional<sf::Item> hand = sf::Item{&tablet, 20};
+    check(inv.clickBag(hand, 0, 0) == Result::Done && hand && hand->count == 11 && inv.bag()[0].item.count == 99,
+          "a stack put on one like it fills it and the rest stays in the hand");
+    check(inv.clickBag(hand, 1, 0) == Result::Done && hand && hand->def == &capsule, "on another kind they swap");
+    hand.reset();
+    check(inv.splitGold(0, 30, hand) && hand->def == &tablet && hand->count == 30 && inv.bag()[0].item.count == 69,
+          "a stack of tablets splits");
+    check(inv.clickBag(hand, 0, 0) == Result::Done && !hand && inv.bag()[0].item.count == 99, "and joins again");
+
+    // The belt.
+    inv = fresh();
+    for (int i = 0; i < 4; ++i) inv.addToBelt({&tablet});
+    check(inv.beltAt(0, 0)->count == 4 && !inv.beltAt(1, 0), "four tablets take one belt cell");
+    check(inv.pickUp({&tablet, 95}) && inv.beltAt(0, 0)->count == 99 && inv.bag().empty(), "picked-up ones join them");
+    check(inv.pickUp({&tablet, 2}) && !inv.beltAt(1, 0) && inv.bag().size() == 1, "past 99 they go in the bag");
+    check(inv.pickUp({&capsule}) && inv.beltAt(1, 0), "a kind the belt lacks takes a free cell");
+    for (int i = 0; i < 98; ++i) inv.useUpBelt(0, 0);
+    check(inv.beltAt(0, 0)->count == 1 && inv.bag()[0].item.count == 2, "using counts the belt's own down");
+    inv.useUpBelt(0, 0);
+    check(inv.beltAt(0, 0) && inv.beltAt(0, 0)->count == 2 && inv.bag().empty(), "and the bag's stack takes its place");
+    inv.useUpBelt(0, 0);
+    inv.useUpBelt(0, 0);
+    check(!inv.beltAt(0, 0), "until there are none");
+    hand = sf::Item{&capsule, 3};
+    check(inv.clickBelt(hand, 1, 0) == Result::Done && !hand && inv.beltAt(1, 0)->count == 4, "a stack joins one on the belt by hand");
+
+    // Gold.
+    inv = fresh();
+    check(inv.addGold(45000) && inv.bag().size() == 1 && inv.gold() == 45000, "45000 gold takes one place");
+    check(inv.addGold(1000000) && inv.bag().size() == 2 && inv.bag()[0].item.count == 999999, "up to 999999");
+    inv.setStackLimits({});
+    check(inv.addGold(100) && inv.gold() == 1045100 && inv.bag().size() == 3, "back at the original's limits a high stack stays");
+    check(inv.addGold(-1045100) && inv.bag().empty(), "and can be spent");
+
+    // Warehouses and shops.
+    sf::ShopStock stock;
+    hand = sf::Item{&tablet, 60};
+    check(stock.takeIn(hand, false, limits) && !hand, "a stack is stored");
+    hand = sf::Item{&tablet, 60};
+    check(stock.takeIn(hand, false, limits) && !hand && stock.goods.size() == 2 && stock.goods[0].item.count == 99 &&
+              stock.goods[1].item.count == 21,
+          "the next fills it first");
+    hand = sf::Item{&tablet, 5};
+    check(stock.click(hand, 1, 0, limits) == Result::Done && !hand && stock.goods[1].item.count == 26, "by hand too");
+    check(stock.add({&tablet}, limits) && stock.goods.size() == 2 && stock.goods[1].item.count == 27, "sold ones join");
+    hand = sf::Item{&kGold, 20000};
+    check(stock.takeIn(hand, false, limits) && stock.goods.size() == 3, "stored gold goes past 10000 too");
+
+    // A save from before stacks opens, and its things join up.
+    sf::ItemTable table;
+    table.items = {tablet, capsule, kGold};
+    sf::SaveGame old = sf::SaveGame::parse(
+        "version=1\nmap=a\nbag=3,0,1,0,0\nbag=3,10000000,1,1,0\nbag=3,0,1,2,0\nbag=3,0,1,3,1\nbag=4,0,10000,4,0\nbag=4,0,700,5,0\n"
+        "belt=3,0,1,0,0\nbelt=3,0,1,1,0\n");
+    inv = fresh();
+    inv.setGoldDef(&table.items[2]);
+    check(old.restore(inv, table) == 0 && inv.bag().size() == 6, "nothing of an old save is lost");
+    inv.gatherStacks();
+    check(inv.bag().size() == 3 && inv.bag()[0].item.count == 3 && inv.bag()[0].x == 0 && inv.gold() == 10700, "its things join up");
+    check(inv.beltAt(0, 0)->count == 1 && inv.beltAt(1, 0)->count == 1, "its belt stays as it was");
+    sf::SaveGame again;
+    again.map = "a";
+    again.store(inv);
+    sf::Inventory loaded = fresh();
+    check(sf::SaveGame::parse(again.write()).restore(loaded, table) == 0 && loaded.bag().size() == 3 && loaded.bag()[0].item.count == 3 &&
+              loaded.gold() == 10700,
+          "stacks are saved with their numbers");
+    sf::Inventory original;
+    check(sf::SaveGame::parse(again.write()).restore(original, table) == 0, "and load in original mode");
+    original.gatherStacks();
+    check(original.bag()[0].item.count == 3 && original.add({&table.items[0]}) && original.bag().size() == 4, "where they stop growing");
+}
+
 // The Giant Warehouse's pages are saved one by one.
 void testGiantStorageSave() {
     sf::ItemTable table;
@@ -1131,6 +1238,7 @@ int main() {
     testGoldInBag();
     testWeaponSets();
     testGoldSplit();
+    testStacks();
     testGiantStorageSave();
     if (failures == 0) std::puts("all inventory tests passed");
     return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

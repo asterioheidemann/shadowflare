@@ -261,7 +261,7 @@ void Game::renderHoverName() {
             if (itemNamesShown()) return;
             const GroundItem& g = world_.groundItems[hover_.index];
             const ItemDef& def = *g.item.def;
-            name = def.isGold() ? std::format("{} Gold", g.item.count) : toFontText(g.item.shownName());
+            name = def.isGold() ? std::format("{} Gold", g.item.count) : toFontText(g.item.stackName());
             color = qualityColor(def.quality);
             wx = g.x;
             wy = g.y;
@@ -349,7 +349,7 @@ std::vector<Game::ItemLabel> Game::itemLabels() const {
     for (const Anchor& a : anchors) {
         const GroundItem& g = world_.groundItems[a.item];
         const ItemDef& def = *g.item.def;
-        std::string name = def.isGold() ? std::format("{} Gold", g.item.count) : toFontText(g.item.shownName());
+        std::string name = def.isGold() ? std::format("{} Gold", g.item.count) : toFontText(g.item.stackName());
         trim(name);
         if (name.empty()) continue;
         // As renderHoverName lays out an item's name.

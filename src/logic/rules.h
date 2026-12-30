@@ -103,12 +103,18 @@ struct Rules {
     // Ours refuses the cast, as the stun does a swing.
     bool noCastWhileStunned = true;
 
+    // Tablets, capsules and other consumables stack, up to 99 in a place, in
+    // the bag, the belt and the warehouses, and gold stacks up to 999,999.
+    // In the original each consumable takes places of its own and gold
+    // stacks only up to 10,000 (0x466e10).
+    bool stackItems = true;
+
     bool originalMode() const {
         return !shieldsCostTheirOwnMp && !partnerStatusShowsMagicEvasion && !explosionUsesItsOwnLevel &&
                !dropQualityPerRoll && !missionsClearOnlyWhenTaken && !healthBarsOverMonsters && !zoomOut && !widescreen &&
                !outlineUnderPointer && !rightClickSells && !rightClickEquips && !rightClickStores &&
                !noEmptyGoldInWarehouse && !groundItemNames && !absorptionHeals && !spellsAimAtEnemy && !gameOverWindow &&
-               !autosaveInTown && !noCastWhileStunned;
+               !autosaveInTown && !noCastWhileStunned && !stackItems;
     }
     static Rules ours() { return {}; }
     static Rules original() {
@@ -132,6 +138,7 @@ struct Rules {
         r.gameOverWindow = false;
         r.autosaveInTown = false;
         r.noCastWhileStunned = false;
+        r.stackItems = false;
         return r;
     }
 };

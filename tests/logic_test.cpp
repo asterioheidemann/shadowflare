@@ -1007,6 +1007,7 @@ void testMagic() {
           "only outside original mode does coming into town save the game");
     check(sf::Rules::ours().noCastWhileStunned && !sf::Rules::original().noCastWhileStunned,
           "only outside original mode is a stunned hero kept from casting");
+    check(sf::Rules::ours().stackItems && !sf::Rules::original().stackItems, "consumables stack only outside original mode");
 }
 
 void testPowerMode() {

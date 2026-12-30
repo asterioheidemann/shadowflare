@@ -138,6 +138,7 @@ void Game::loadItems() {
         }
     }
     inventory_.setGoldDef(items_.find(ItemDef::Class::Special, 0));
+    inventory_.setStackLimits(stackLimits());
     log::info("Loaded {} item definitions", items_.items.size());
 }
 
@@ -163,7 +164,7 @@ bool Game::give(int itemClass, int code, int count, GiveTo to, int wear) {
         log::warn("No item {}/{}", itemClass, code);
         return false;
     }
-    Item item = Item::make(def, world_.random, def->isGold() ? count : 1);
+    Item item = Item::make(def, world_.random, std::clamp(count, 1, def->isGold() ? std::max(count, 1) : stackLimits().most(*def)));
     item.wear = wear;
     if (to == GiveTo::Ground) {
         if (!player_) return false;
@@ -344,7 +345,7 @@ void Game::pickUpItems() {
             showMessage(std::format("{} gold", item.count));
         } else {
             playSound(0x30);  // a fixed sound, into the belt or the bag; gold is silent (0x449ef0)
-            showMessage(item.shownName());
+            showMessage(item.stackName());
         }
         log::info("Picked up {}{}", item.def->isGold() ? std::format("{} ", item.count) : std::string(), item.def->name);
         it = world_.groundItems.erase(it);
@@ -569,7 +570,7 @@ bool Game::inventoryClick(int x, int y, bool right) {
         if (right) {
             if (hand_) return true;
             const int index = inventory_.indexAt(cx, cy);
-            if (index >= 0 && inventory_.bag()[static_cast<std::size_t>(index)].item.def->isGold()) {
+            if (index >= 0 && splitsStack(inventory_.bag()[static_cast<std::size_t>(index)].item)) {
                 const auto& placed = inventory_.bag()[static_cast<std::size_t>(index)];
                 openGoldSplit(GoldSplit::From::Bag, placed.x, placed.y, x, y);
             } else if (world_.rules.rightClickStores && storageOpen() && index >= 0) {
@@ -786,7 +787,7 @@ void Game::putInWarehouse() {
         return;
     }
     const ItemDef& held = *hand_->def;
-    if (shops_[kStorage].takeIn(hand_, !world_.rules.noEmptyGoldInWarehouse)) {
+    if (shops_[kStorage].takeIn(hand_, !world_.rules.noEmptyGoldInWarehouse, stackLimits())) {
         playSound(itemSound(held, kItemPut));
     } else if (hand_) {
         // The original says nothing and keeps the item in the hand.
@@ -884,6 +885,18 @@ void Game::drawItemMarks(const Item& item, const SDL_Rect& area) {
     // Eight of every sixteen of the original's ticks.
     const bool blinkOn = static_cast<std::uint64_t>(static_cast<double>(ticks_) * kOriginalTicksPerTick) % 16 < 8;
     if (left == 0 || (left * 100 / def.durability <= 9 && blinkOn)) mark(0x10, 1, x, y);
+}
+
+// How many there are in a stack of consumables, in the top left corner:
+// the belt's keys are drawn in the bottom right one. Gold's amount is in
+// its box and in the window's total, as in the original.
+void Game::drawItemCount(const Item& item, const SDL_Rect& area) {
+    if (item.count > 1 && !item.def->isGold()) windowText(area.x + 2, area.y + 2, std::to_string(item.count), {255, 236, 180, 255});
+}
+
+bool Game::splitsStack(const Item& item) const {
+    if (item.def->isGold()) return true;
+    return world_.rules.stackItems && item.count > 1 && item.def->cls == ItemDef::Class::Consumable && (SDL_GetModState() & KMOD_SHIFT) != 0;
 }
 
 // The inventory panel's background: the open pack's Inventory.sheet, or
@@ -1122,7 +1135,7 @@ void Game::renderItemPopup(const Item& item, int mx, int my) {
     const ItemDef& def = *item.def;
     std::vector<std::pair<std::string, SDL_Color>> lines;
     const bool unusable = def.requiredLevel > playerLevel_ || item.broken();
-    const std::string name = def.isGold() ? std::format("{} {}", item.count, item.shownName()) : item.shownName();
+    const std::string name = def.isGold() ? std::format("{} {}", item.count, item.shownName()) : item.stackName();
     // The name in its quality's colour, as the original's box draws it, even
     // before the item is identified.
     lines.emplace_back(name + (item.unidentified ? "  ?" : ""), qualityColor(def.quality));
@@ -1220,6 +1233,7 @@ void Game::renderInventory() {
             }
             drawItemPicture(*p.item.def, r);
             drawItemMarks(p.item, r);
+            drawItemCount(p.item, r);
             if (inside(r, mx, my)) hover = &p.item;
         }
         renderItemTotals();
@@ -1242,6 +1256,7 @@ void Game::renderHand() {
         const int w = hand_->def->width * kCell, h = hand_->def->height * kCell;
         drawItemPicture(*hand_->def, {mx - w / 2, my - h / 2, w, h});
         drawItemMarks(*hand_, {mx - w / 2, my - h / 2, w, h});
+        drawItemCount(*hand_, {mx - w / 2, my - h / 2, w, h});
     }
 }
 
@@ -1345,7 +1360,7 @@ void Game::applyItemRequest(const ItemRequest& r) {
             ShopStock& stock = openStock();
             if (hand_) {
                 const ItemDef& held = *hand_->def;
-                const auto result = stock.click(hand_, r.x, r.y);
+                const auto result = stock.click(hand_, r.x, r.y, stackLimits());
                 if (result == Inventory::Result::NoRoom) showMessage("No room there");
                 // Put down in empty cells, or over one item, which is taken up (0x447970).
                 if (result == Inventory::Result::Done) playSound(itemSound(held, hand_ ? kItemTake : kItemPut));
@@ -1364,7 +1379,8 @@ void Game::applyItemRequest(const ItemRequest& r) {
             if (i < 0 || stock.goods[static_cast<std::size_t>(i)].item.def->isGold()) break;
             if (world_.rules.rightClickStores) {
                 takeFromStorage(i);
-            } else if (applyConsumable(*stock.goods[static_cast<std::size_t>(i)].item.def)) {
+            } else if (applyConsumable(*stock.goods[static_cast<std::size_t>(i)].item.def) &&
+                       --stock.goods[static_cast<std::size_t>(i)].item.count <= 0) {
                 stock.goods.erase(stock.goods.begin() + i);
             }
             break;
@@ -1424,7 +1440,10 @@ void Game::renderBelt() {
                              kBeltCell};
             // The panel has the pockets and their keys drawn in.
             if (!panel) frame(renderer_, r, {20, 18, 26, 170}, {110, 100, 80, 220});
-            if (const auto& item = inventory_.beltAt(col, row)) drawItemPicture(*item->def, r);
+            if (const auto& item = inventory_.beltAt(col, row)) {
+                drawItemPicture(*item->def, r);
+                drawItemCount(*item, r);
+            }
             if (panel) continue;
             // Its key, small in the bottom right corner, as on the original's panel.
             drawText(renderer_, r.x + r.w - 6, r.y + r.h - 8, std::to_string(row * Inventory::kBeltWidth + col + 1),

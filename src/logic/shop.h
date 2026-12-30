@@ -17,13 +17,14 @@ struct ShopStock {
 
     bool fits(int w, int h, int x, int y) const;
     // Puts an item in the first free place, scanning each row from the left,
-    // top row first, like the original (0x466f80). False when it does not fit.
-    bool add(const Item& item);
+    // top row first, like the original (0x466f80). False when it does not
+    // fit. Ours (Rules::stackItems) fills the stacks of its kind first.
+    bool add(const Item& item, const StackLimits& limits = {});
     int indexAt(int x, int y) const;  // -1 when the cell is empty
     // Storage: with an empty hand, picks up the item at (x, y); with an item
     // in hand, puts it down with its top-left at (x, y), picking up the one
     // item it covers, as the bag does.
-    Inventory::Result click(std::optional<Item>& hand, int x, int y);
+    Inventory::Result click(std::optional<Item>& hand, int x, int y, const StackLimits& limits = {});
     // The item window's Warehouse Transfer Box (ShadowFlare.exe 0x446320,
     // case 10): the held item goes to the warehouse's first free place,
     // row by row. Gold first tops up the warehouse's fullest stack that is
@@ -34,7 +35,7 @@ struct ShopStock {
     // then). Gold that exactly fills the stacks leaves an empty Gold item
     // in the hand, which the original then puts down in the warehouse
     // like any other; `emptyGoldStays` keeps that.
-    bool takeIn(std::optional<Item>& hand, bool emptyGoldStays = false);
+    bool takeIn(std::optional<Item>& hand, bool emptyGoldStays = false, const StackLimits& limits = {});
 };
 
 // INITTRADE's stock, as ShadowFlare.exe builds it (0x430c10): row `list` of

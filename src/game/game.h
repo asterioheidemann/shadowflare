@@ -195,7 +195,12 @@ public:
 
     // Original mode plays by the original game's rules, bugs included
     // (logic/rules.h). Off by default.
-    void setOriginalMode(bool on) { world_.rules = on ? Rules::original() : Rules::ours(); }
+    void setOriginalMode(bool on) {
+        world_.rules = on ? Rules::original() : Rules::ours();
+        inventory_.setStackLimits(stackLimits());
+    }
+    // How high items stack (Rules::stackItems).
+    StackLimits stackLimits() const { return world_.rules.stackItems ? StackLimits::ours() : StackLimits{}; }
     bool originalMode() const { return world_.rules.originalMode(); }
     // The Debug tab's experience rate in percent; 100 in original mode.
     int xpRate() const { return originalMode() ? Settings::kXpRateNormal : settings_.xpRate; }
@@ -596,6 +601,10 @@ private:
     std::optional<std::size_t> groundItemAt(float screenX, float screenY) const;
     const SpriteBank* itemBank(const std::string& stem);
     void drawItemMarks(const Item& item, const SDL_Rect& area);
+    void drawItemCount(const Item& item, const SDL_Rect& area);
+    // Whether a right click on a stack asks how many to take: gold always,
+    // consumables with Shift held (ours).
+    bool splitsStack(const Item& item) const;
     void drawItemPicture(const ItemDef& def, const SDL_Rect& area);
     bool drawPanelPicture();
     void renderGroundItems(int camX, int camY);
