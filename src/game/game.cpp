@@ -1,5 +1,6 @@
 #include "game/game.h"
 #include "render/character_draw.h"
+#include "render/render_to.h"
 
 #include <algorithm>
 #include <cctype>
@@ -554,6 +555,8 @@ int Game::viewHeight() const { return shotHeight_ ? shotHeight_ : static_cast<in
 void Game::updateScreenShape() {
     int w = 0, h = 0;
     if (SDL_GetRendererOutputSize(renderer_, &w, &h) != 0) return;
+    outputW_ = w;
+    outputH_ = h;
     const int width = Settings::viewWidthFor(w, h, settings_.widescreen && world_.rules.widescreen);
     if (width == screenWidth_) return;
     const double middle = cameraX_ + viewWidth() / 2.0;
@@ -563,7 +566,30 @@ void Game::updateScreenShape() {
     updateCamera();
 }
 
-// The viewport is set in the window's own pixels: in logical ones SDL would
+SDL_Texture* Game::canvas() {
+    int scale = Settings::canvasScale(outputW_, outputH_, screenWidth_);
+    if (SDL_RendererInfo info{}; scale > 0 && SDL_GetRendererInfo(renderer_, &info) == 0) {
+        while (scale > 1 && ((info.max_texture_width > 0 && screenWidth_ * scale > info.max_texture_width) ||
+                             (info.max_texture_height > 0 && kScreenHeight * scale > info.max_texture_height))) {
+            --scale;
+        }
+    }
+    if (scale == canvasScale_ && screenWidth_ == canvasW_) return canvas_.get();
+    canvasScale_ = scale;
+    canvasW_ = screenWidth_;
+    canvas_.reset();
+    if (scale == 0) return nullptr;
+    canvas_.reset(SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, screenWidth_ * scale, kScreenHeight * scale));
+    if (!canvas_) {
+        log::warn("Even pixels: {}", SDL_GetError());  // the window is drawn to directly, as before
+        return nullptr;
+    }
+    SDL_SetTextureScaleMode(canvas_.get(), SDL_ScaleModeLinear);
+    SDL_SetTextureBlendMode(canvas_.get(), SDL_BLENDMODE_NONE);
+    return canvas_.get();
+}
+
+// The viewport is set in the target's own pixels: in logical ones SDL would
 // round away where the picture starts when the window has black bars.
 Game::Placed::Placed(Game& game, int x) : game_(game), was_(game.placedX_) {
     if (x == was_) return;
@@ -1592,6 +1618,24 @@ void Game::hurtPlayer(int damage, bool magic, Actor* attacker, bool flinch) {
 
 void Game::render(double interpolation) {
     updateScreenShape();
+    if (SDL_Texture* picture = canvas()) {
+        {
+            const RenderTo drawing(renderer_, picture);
+            const auto scale = static_cast<float>(canvasScale_);
+            SDL_RenderSetScale(renderer_, scale, scale);
+            renderFrame(interpolation);
+        }
+        SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
+        SDL_RenderClear(renderer_);
+        const SDL_Rect all{0, 0, screenWidth_, kScreenHeight};
+        SDL_RenderCopy(renderer_, picture, nullptr, &all);
+    } else {
+        renderFrame(interpolation);
+    }
+    SDL_RenderPresent(renderer_);
+}
+
+void Game::renderFrame(double interpolation) {
     movePadPointer();
     deliverEvents();  // anything from outside a tick or event (the command line's set-up)
     hoverOn_ = false;
@@ -1630,7 +1674,6 @@ void Game::render(double interpolation) {
     if (hovering) renderClickSquare();
     inTheMiddle([&] { renderPadHint(); });
     renderPointer();
-    SDL_RenderPresent(renderer_);
 }
 
 void Game::renderMap() {
@@ -1653,10 +1696,10 @@ void Game::renderMap() {
     // Zoomed out, the world is drawn as at full size to a picture of all
     // the screen shows, then shrunk onto it; the names, bars, rain, panel
     // and windows go over that at their own size.
-    SDL_Texture* screen = SDL_GetRenderTarget(renderer_);
     SDL_Texture* world = zoom() < 1 ? worldTexture() : nullptr;
+    std::optional<RenderTo> drawing;
     if (world) {
-        SDL_SetRenderTarget(renderer_, world);
+        drawing.emplace(renderer_, world);
         SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
         SDL_RenderClear(renderer_);
     }
@@ -1789,7 +1832,7 @@ void Game::renderMap() {
     if (darknessShown()) renderDarkness(camX, camY);
     if (showJudge_) renderJudge(camX, camY);
     if (world) {
-        SDL_SetRenderTarget(renderer_, screen);
+        drawing.reset();
         const double z = zoom();
         const SDL_FRect dst{0, 0, static_cast<float>(worldTextureW_ * z), static_cast<float>(worldTextureH_ * z)};
         SDL_RenderCopyF(renderer_, world, nullptr, &dst);

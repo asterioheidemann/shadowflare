@@ -1181,6 +1181,12 @@ void testSettings() {
     check(sf::Settings::viewWidthFor(1280, 960, true) == 640 && sf::Settings::viewWidthFor(900, 1600, true) == 640,
           "the view is never narrower than the original's");
     check(sf::Settings::viewWidthFor(5120, 1440, true) == sf::Settings::kMaxViewWidth, "nor wider than the most");
+    check(sf::Settings::canvasScale(1920, 1080, 640) == 3 && sf::Settings::canvasScale(1920, 1080, 852) == 3,
+          "2.25 times the size is drawn at 3 and shrunk");
+    check(sf::Settings::canvasScale(1280, 960, 640) == 0 && sf::Settings::canvasScale(640, 480, 640) == 0 &&
+              sf::Settings::canvasScale(2560, 1440, 852) == 0,
+          "whole sizes are drawn straight to the screen");
+    check(sf::Settings::canvasScale(500, 400, 640) == 1, "a small window is shrunk from full size");
     check(defaults.autosave, "autosave in town is on by default");
     sf::Settings noAutosave;
     noAutosave.autosave = false;

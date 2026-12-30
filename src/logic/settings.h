@@ -90,6 +90,11 @@ struct Settings {
     // high: the original's 640 at 4:3 or narrower and when `wide` is off.
     static constexpr int kViewWidth = 640, kViewHeight = 480, kMaxViewWidth = 1120;
     static int viewWidthFor(int screenW, int screenH, bool wide);
+    // How many times its size a view this wide is drawn at before it is
+    // shrunk onto a screen of this many pixels, so that all its pixels come
+    // out equal: the next whole number up. 0 when the screen is a whole
+    // number of times the view already and it can be drawn straight to it.
+    static int canvasScale(int screenW, int screenH, int viewW);
 
     // Half the side of the square a click reaches, in screen pixels.
     int clickReach() const;

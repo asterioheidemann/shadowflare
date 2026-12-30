@@ -25,6 +25,7 @@
 #include "formats/binary_reader.h"
 #include "formats/open_content.h"
 #include "game/game.h"
+#include "render/render_to.h"
 #include "game/skin.h"
 #include "platform/filesystem.h"
 
@@ -167,7 +168,7 @@ std::vector<std::uint32_t> Game::drawAreaMapPixels(int& w, int& h) {
     std::vector<std::uint32_t> small =
         skinGround ? skin_->groundOverview(left, top, kMapScale, w, h)
                    : std::vector<std::uint32_t>(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
-    SDL_Texture* previous = SDL_GetRenderTarget(renderer_);
+    std::optional<RenderTo> drawing(std::in_place, renderer_, piece.get());
     fullSize_ = true;  // at full size, a piece at a time
     shotWidth_ = pieceW;
     shotHeight_ = pieceH;
@@ -213,7 +214,7 @@ std::vector<std::uint32_t> Game::drawAreaMapPixels(int& w, int& h) {
         }
     }
     shotWidth_ = shotHeight_ = 0;
-    SDL_SetRenderTarget(renderer_, previous);
+    drawing.reset();
     fullSize_ = false;
     return small;
 }

@@ -378,10 +378,10 @@ void Game::renderPadRemap() {
     const auto& r = *padRemap_;
     const PadBindings& pad = settings_.pad;
     shadeScreen(150);
-    SDL_SetRenderDrawColor(renderer_, 14, 12, 18, 245);
-    SDL_RenderFillRect(renderer_, &kPanel);
-    SDL_SetRenderDrawColor(renderer_, kLine.r, kLine.g, kLine.b, 255);
-    SDL_RenderDrawRect(renderer_, &kPanel);
+    // The list lies in a well of its own.
+    StoneWindow window{kPanel.w, kPanel.h, {}};
+    window.parts.push_back({StonePart::Kind::Well, {kListX - 4 - kPanel.x, kListY - 6 - kPanel.y, kColumns * kColumnWidth, kRows * kRowHeight + 8}});
+    drawStone(window, kPanel.x, kPanel.y);
 
     auto centred = [&](int y, std::string_view text, SDL_Color color) { uiText((kScreenWidth - uiTextWidth(text)) / 2, y, text, color); };
     centred(14, "CONTROLLER BUTTONS", kTitle);

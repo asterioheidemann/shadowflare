@@ -5,6 +5,7 @@
 
 #include "core/log.h"
 #include "game/game.h"
+#include "render/render_to.h"
 #include "logic/open_areas.h"
 #include "logic/save_game.h"
 #include "logic/save_seal.h"
@@ -83,13 +84,12 @@ void Game::saveThumbnail(const std::string& path) {
     SDL_Texture* target = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET,
                                             kScreenWidth, kScreenHeight);
     if (!target) return;
-    SDL_Texture* was = SDL_GetRenderTarget(renderer_);
     // The world alone, without the panel or any window, at full size
     // whatever the zoom.
     const double cameraX = cameraX_, cameraY = cameraY_;
     fullSize_ = true;
     updateCamera();
-    if (SDL_SetRenderTarget(renderer_, target) == 0) {
+    if (const RenderTo picture(renderer_, target); picture.ok()) {
         worldOnly_ = true;
         renderMap();
         worldOnly_ = false;
@@ -118,7 +118,6 @@ void Game::saveThumbnail(const std::string& path) {
     fullSize_ = false;
     cameraX_ = cameraX;
     cameraY_ = cameraY;
-    SDL_SetRenderTarget(renderer_, was);
     SDL_DestroyTexture(target);
 }
 
