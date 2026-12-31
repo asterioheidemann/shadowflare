@@ -400,6 +400,7 @@ void Game::padAction(PadAction action, bool down) {
         case A::Magic: sendKey(SDLK_m); break;
         case A::Missions: sendKey(SDLK_q); break;
         case A::Map: sendKey(SDLK_n); break;
+        case A::MiniMap: sendKey(SDLK_v); break;
         case A::Menu: openOptions(true); break;
         case A::Save: sendKey(SDLK_F10); break;
         default: break;

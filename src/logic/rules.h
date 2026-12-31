@@ -41,6 +41,9 @@ struct Rules {
     // map to each side (Settings::widescreen). The original always shows
     // it at 640 x 480.
     bool widescreen = true;
+    // The area walked so far shows small in the top right corner while
+    // playing (Settings::miniMap). The original only has the map window.
+    bool miniMap = true;
     // A chest, lever, door or item under the pointer gets a light outline,
     // so what can be used stands out. The original only draws it a little
     // brighter (0x40ee70), which both modes do.
@@ -118,7 +121,7 @@ struct Rules {
                !dropQualityPerRoll && !missionsClearOnlyWhenTaken && !healthBarsOverMonsters && !zoomOut && !widescreen &&
                !outlineUnderPointer && !rightClickSells && !rightClickEquips && !rightClickStores &&
                !noEmptyGoldInWarehouse && !groundItemNames && !absorptionHeals && !spellsAimAtEnemy && !gameOverWindow &&
-               !autosaveInTown && !noCastWhileStunned && !compareItems && !stackItems;
+               !autosaveInTown && !noCastWhileStunned && !compareItems && !stackItems && !miniMap;
     }
     static Rules ours() { return {}; }
     static Rules original() {
@@ -131,6 +134,7 @@ struct Rules {
         r.healthBarsOverMonsters = false;
         r.zoomOut = false;
         r.widescreen = false;
+        r.miniMap = false;
         r.outlineUnderPointer = false;
         r.rightClickSells = false;
         r.rightClickEquips = false;

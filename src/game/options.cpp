@@ -71,7 +71,7 @@ std::vector<Game::OptionRow> Game::optionRows() const {
     std::vector<R> rows{R::ScreenMode, R::Widescreen};
     // Only with the original files and our art to draw them with.
     if (canSwapArt()) rows.push_back(R::Art);
-    rows.insert(rows.end(), {R::SeeThroughPlayer, R::SeeThroughShadows, R::Darkness, R::SaveImage,  //
+    rows.insert(rows.end(), {R::SeeThroughPlayer, R::SeeThroughShadows, R::Darkness, R::MiniMap, R::SaveImage,  //
                              R::ClickRange, R::ClickSize, R::ClickPriority,                         //
                              R::EffectVolume, R::MusicVolume,                                       //
                              R::OriginalMode, R::Autosave, R::Controller});
@@ -97,6 +97,7 @@ bool Game::optionEnabled(OptionRow row) const {
         case OptionRow::ClickSize: return settings_.clickRange;
         // Ours, so original mode turns it off.
         case OptionRow::Autosave:
+        case OptionRow::MiniMap:
         case OptionRow::Widescreen: return !originalMode();
         // Cheats are ours, so original mode turns them off.
         case OptionRow::XpRate:
@@ -140,6 +141,7 @@ const char* Game::optionLabel(OptionRow row) {
         case OptionRow::OriginalMode: return "Original Mode";
         case OptionRow::Autosave: return "Autosave in Town";
         case OptionRow::Widescreen: return "Widescreen";
+        case OptionRow::MiniMap: return "Minimap";
         case OptionRow::Controller: return "Controller Buttons";
         case OptionRow::Art: return "Art";
         case OptionRow::MissionList: return "Mission List";
@@ -170,6 +172,7 @@ const char* Game::optionGroup(OptionRow row) {
         case OptionRow::SeeThroughPlayer:
         case OptionRow::SeeThroughShadows:
         case OptionRow::Darkness:
+        case OptionRow::MiniMap:
         case OptionRow::SaveImage: return "Image";
         case OptionRow::ClickRange:
         case OptionRow::ClickSize:
@@ -220,6 +223,7 @@ std::vector<std::string> Game::optionChoices(OptionRow row, int& chosen) const {
         case OptionRow::InvincibleCompanion: return onOff(invincibleCompanion());
         case OptionRow::ShowFps: return onOff(settings_.showFps);
         case OptionRow::Autosave: return onOff(settings_.autosave && !originalMode());
+        case OptionRow::MiniMap: return onOff(settings_.miniMap && !originalMode());
         case OptionRow::Widescreen: return onOff(settings_.widescreen && !originalMode());
         case OptionRow::Art:
             chosen = ourArt() ? 1 : 0;
@@ -522,6 +526,7 @@ void Game::setOption(OptionRow row, int index) {
         case OptionRow::InvincibleCompanion: settings_.invincibleCompanion = index == 0; break;
         case OptionRow::ShowFps: settings_.showFps = index == 0; break;
         case OptionRow::Autosave: settings_.autosave = index == 0; break;
+        case OptionRow::MiniMap: settings_.miniMap = index == 0; break;
         case OptionRow::Widescreen:
             if (settings_.widescreen == (index == 0)) break;
             settings_.widescreen = index == 0;
@@ -917,7 +922,7 @@ void Game::renderHelp() {
         {"X", "SPECIAL ITEMS WINDOW", true},
         {"M", "MAGIC WINDOW", true},
         {"Q", "MISSION LIST", true},
-        {"N", "MAP; ARROWS SCROLL IT, ENTER CENTERS IT", true},
+        {"N / V", "MAP (ARROWS SCROLL, ENTER CENTERS) / MINIMAP (OURS)", true},
         {"R", "SWITCH WALK/RUN", true},
         {"H", "HELP", true},
         {"PRINT SCREEN", "SCREEN SHOT", true},

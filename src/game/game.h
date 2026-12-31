@@ -1095,6 +1095,9 @@ private:
     bool areaMapKey(SDL_Keycode key);
     void tickAreaMap();
     void renderAreaMap();
+    // Ours (Rules::miniMap): the same, small in the top right corner.
+    void toggleMiniMap();
+    void renderMiniMap();
     // Where the hero is, in the map's pixels (a tenth of the screen's,
     // from the ground's top left corner).
     std::pair<int, int> mapPosition(double worldX, double worldY) const;
@@ -1102,7 +1105,9 @@ private:
     ExploredMap& explored();
     // The area drawn small: the original's Scenario.Njp when the map is the
     // original's own art, else ours, drawn from the map itself.
-    void drawAreaMapPicture(int left, int top);
+    // Null when there is none; `at` is where it goes from the map's top
+    // left corner.
+    SDL_Texture* areaMapPicture(SDL_Rect& at);
     void buildAreaMapPicture();
     // Our picture of the map, drawn from it: w x h pixels, empty if it
     // cannot be drawn.
@@ -1118,7 +1123,7 @@ private:
     enum class OptionsTab { Settings, Debug, Count };
     enum class OptionRow {
         ScreenMode, SeeThroughPlayer, SeeThroughShadows, Darkness, SaveImage, ClickRange, ClickSize, ClickPriority,
-        EffectVolume, MusicVolume, OriginalMode, Autosave, Widescreen, Controller, Art, MissionList, Map, Help, SaveAndTitle, SaveAndExit, Exit, Back,
+        EffectVolume, MusicVolume, OriginalMode, Autosave, Widescreen, MiniMap, Controller, Art, MissionList, Map, Help, SaveAndTitle, SaveAndExit, Exit, Back,
         // Debug tab.
         XpRate, Luck, GoldRate, UnlockGates, UnlockStorage, UnlockMagic, NoClip, InvincibleCompanion, ShowFps
     };

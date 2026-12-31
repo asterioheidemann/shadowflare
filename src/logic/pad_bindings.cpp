@@ -45,6 +45,7 @@ constexpr std::array<Name, kPadActions> kActions{{
     {"magic", "MAGIC"},
     {"missions", "MISSION LIST"},
     {"map", "MAP"},
+    {"mini_map", "MINIMAP ON/OFF"},
     {"menu", "SETTINGS MENU"},
     {"save", "SAVE GAME"},
     {"zoom_in", "ZOOM IN"},
@@ -77,7 +78,7 @@ PadBindings::PadBindings() {
     constexpr std::pair<B, A> shifted[] = {
         {B::Up, A::Belt5}, {B::Right, A::Belt6}, {B::Down, A::Belt7}, {B::Left, A::Belt8}, {B::A, A::Mine},
         {B::X, A::WeaponSet}, {B::Y, A::CompanionJump}, {B::B, A::CompanionDash}, {B::View, A::Map}, {B::Menu, A::Save},
-        {B::RB, A::ZoomIn}, {B::LB, A::ZoomOut},
+        {B::RB, A::ZoomIn}, {B::LB, A::ZoomOut}, {B::R3, A::MiniMap},
     };
     for (const auto& [button, action] : plain) slot({button, false}) = action;
     for (const auto& [button, action] : shifted) slot({button, true}) = action;
@@ -147,7 +148,7 @@ PadBindings PadBindings::parse(std::string_view text) {
     }
     const auto mod = b.find(PadAction::Modifier);
     if (!mod || mod->shifted || b.at(mod->button, true) != PadAction::None || !b.find(PadAction::Menu)) return {};
-    for (const PadAction added : {PadAction::ZoomIn, PadAction::ZoomOut}) {
+    for (const PadAction added : {PadAction::ZoomIn, PadAction::ZoomOut, PadAction::MiniMap}) {
         if (named[static_cast<std::size_t>(added)]) continue;
         const PadSlot home = *PadBindings().find(added);
         if (home.button != mod->button && b.at(home.button, home.shifted) == PadAction::None) b.slot(home) = added;

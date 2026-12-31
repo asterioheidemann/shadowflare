@@ -24,6 +24,14 @@ struct ExploredMap {
         return x >= 0 && y >= 0 && x < width && y < height && seen[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)];
     }
 
+    // The seen cells within a block, which may reach off the map, as blocks
+    // of their own that do not overlap: lines alike are put together.
+    struct Block {
+        int x = 0, y = 0, w = 0, h = 0;
+        bool operator==(const Block&) const = default;
+    };
+    std::vector<Block> seenIn(const Block& within) const;
+
     // As comma-separated numbers: width, height, then the lengths of the
     // runs of unseen and seen cells in turn, starting with unseen.
     std::string encode() const;
