@@ -100,6 +100,7 @@ monsters; its people and objects have no names to show.
 | M | magic window, the STATUS window's other tab; drag spells to its bar for F1-F8; see [magic.md](magic.md#the-magic-window) | yes |
 | Q | mission list; see below | yes |
 | N | map (the arrow keys scroll it, Enter centers it) | yes |
+| V | minimap on / off (ours; see [The minimap](#the-minimap)) | yes |
 | R | switch walk / run | yes |
 | H | help window | yes |
 | Print Screen | screen shot, saved as a bitmap in `ScreenShot/` next to the saved game | yes |
@@ -184,7 +185,7 @@ one it would be is lit, with its name.
 | Up, right, down, left | belt items 1-4 | belt items 5-8 |
 | View | items window | map |
 | Menu | Settings Menu | save |
-| Left / right stick click | switch walk / run; increased-power mode | |
+| Left / right stick click | switch walk / run; increased-power mode | (right) minimap on / off |
 
 LT also shows the names of the items on the ground, as Alt does. Loading
 (F11) has no button, so it cannot be pressed by mistake.
@@ -215,7 +216,8 @@ action beside it. Choose an action, then press its new button; hold LT
 first to make it that button's second action. The two actions change
 places. Status, magic, special items and the mission list start without a
 button and can be given one. An `options.txt` from before the zoom had
-buttons gets them on LT+LB and LT+RB where those are free. The mouse works too: click an action, then a
+buttons gets them on LT+LB and LT+RB where those are free, and one from
+before the minimap gets it on LT and the right stick's click. The mouse works too: click an action, then a
 button on the drawing. The choices are kept in `options.txt` (`pad=`). The
 buttons in menus and windows are fixed.
 
@@ -223,6 +225,17 @@ For scripted runs, `--press` and `--click <tick>:press:` take `pad:+a` and
 `pad:-a` (press and let go of a button), `pad:lx=-0.5` (an axis: lx, ly,
 rx, ry) and `pad:remove`. Such a controller has no motors: the log says
 when it would shake.
+
+## The minimap
+
+Ours (`miniMap`; original mode has none): the area walked so far, small and
+a little see-through in the top right corner, with the hero, a gold diamond,
+in the middle. It is the map window's picture at the same scale and shows
+the same part of the area, so what is explored is kept in the saved game. V,
+LT and the right stick's click, or Minimap in the Settings Menu turn it on
+and off. Clicks go through it to the world. The map itself and the windows
+that reach its corner (items, special items, shops, the mission list, help)
+take its place while they are open. The code is in `src/game/area_map.cpp`.
 
 ## Missions
 
@@ -283,6 +296,7 @@ itself (`src/render/stone.cpp`), so it is the same with either art.
 | Screen Mode at Start | WINDOW or FULL (full-screen desktop). Ours takes effect at once as well as at the next start. |
 | Widescreen | ours: ON shows more of the map to each side on a wide screen or window, OFF (the default) keeps the original's 4:3 view; see [Keys](#keys). Dimmed in original mode. |
 | Art | ours: ORIGINAL or OURS, the art the original game is drawn with; F12 swaps it too. Only shown when playing with the original files. |
+| Minimap | ours: ON (the default) shows the area walked so far, small, in the top right corner; see [The minimap](#the-minimap). Dimmed in original mode. Saved as `mini_map` in `options.txt`. |
 | Semi-transparent Player | ON draws a faint copy of the hero over walls and trees that hide them |
 | Semi-transparent Shadow | OFF draws shadows solid black |
 | Display Darkness | ON darkens ruins, caves and towers beyond the light round the hero, lamps and glowing monsters, as the original does |

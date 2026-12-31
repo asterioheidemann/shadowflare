@@ -74,6 +74,9 @@ struct Settings {
     // Ours: a view as wide as the window, up to kMaxViewWidth, in place of
     // the original's 640 x 480 (Rules::widescreen). Original mode never is.
     bool widescreen = false;
+    // Ours: the area walked so far, small in the top right corner (V;
+    // Rules::miniMap). Original mode never has it.
+    bool miniMap = true;
     // Ours: the names of the items on the ground always show (L), not only
     // while Alt is held.
     bool itemNames = false;

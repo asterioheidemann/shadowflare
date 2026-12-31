@@ -20,7 +20,7 @@ enum class PadAction {
     Use, Attack, Cast, PreviousSpell, NextSpell, Run, RunMode, Companion, CompanionJump, CompanionDash,
     Power, Mine, WeaponSet,
     Belt1, Belt2, Belt3, Belt4, Belt5, Belt6, Belt7, Belt8,
-    Inventory, SpecialItems, Status, Magic, Missions, Map, Menu, Save,
+    Inventory, SpecialItems, Status, Magic, Missions, Map, MiniMap, Menu, Save,
     ZoomIn, ZoomOut,
     Modifier,  // held, the other buttons do their second action
     Count,
@@ -56,7 +56,8 @@ public:
     // action with no button.
     std::string write() const;
     // The defaults when the text is not a full, sound set of bindings. The
-    // zoom, which older files do not name, gets its default buttons if free.
+    // zoom and the minimap, which older files do not name, get their default
+    // buttons if free.
     static PadBindings parse(std::string_view text);
 
     // Names for options.txt and scripted runs ("a", "lb", "up"), and for

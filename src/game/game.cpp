@@ -830,6 +830,7 @@ void Game::handleEvent(const SDL_Event& event) {
                 case SDLK_m: toggleMagicWindow(); break;
                 case SDLK_q: toggleMissions(); break;
                 case SDLK_n: toggleAreaMap(); break;
+                case SDLK_v: toggleMiniMap(); break;
                 case SDLK_HOME:
                     if (world_.map) placePlayer();
                     break;
@@ -1856,6 +1857,10 @@ void Game::renderMap() {
     }
     renderPowerButton();
     renderCompass();
+    {
+        const Placed at(*this, rightX());
+        renderMiniMap();
+    }
     {
         const Placed at(*this, leftX());
         renderShop();

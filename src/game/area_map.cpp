@@ -39,6 +39,10 @@ namespace {
 constexpr SDL_Rect kWindow{32, 40, 288, 336};
 constexpr int kHeroX = 160, kHeroY = 210;
 constexpr int kNameX = 72, kNameY = 50;
+// Ours: the minimap, in the right half's coordinates, clear of the compass
+// at the top left and the mission's name at the bottom right.
+constexpr SDL_Rect kMini{488, 8, 144, 108};
+constexpr Uint8 kMiniSeen = 240, kMiniUnseen = 165;  // how solid it is
 // Clicks on the left half above the bar belong to the open map (0x4484c0).
 constexpr int kClickRight = 320, kClickBottom = 412;
 constexpr int kScrollX = 16, kScrollY = 10;
@@ -309,8 +313,7 @@ int Game::renderMapPictures(const std::string& folder) {
     return made;
 }
 
-// The area's picture with its top left corner of the map at (left, top).
-void Game::drawAreaMapPicture(int left, int top) {
+SDL_Texture* Game::areaMapPicture(SDL_Rect& at) {
     // The original's own, for its maps in its own art.
     if (!skin_ && !world_.scenarioDir.empty()) {
         if (scenarioPictureFor_ != world_.scenarioDir) {
@@ -324,16 +327,14 @@ void Game::drawAreaMapPicture(int left, int top) {
         }
         if (scenarioPicture_) {
             if (const SpriteTexture* t = sprites_.get(*scenarioPicture_, 0, false)) {
-                const SDL_Rect dst{left + t->originX, top + t->originY, t->width, t->height};
-                SDL_RenderCopy(renderer_, t->texture, nullptr, &dst);
-                return;
+                at = {t->originX, t->originY, t->width, t->height};
+                return t->texture;
             }
         }
     }
     if (!mapPicture_ || mapPictureFor_ != mapNames_[mapIndex_]) buildAreaMapPicture();
-    if (!mapPicture_) return;
-    const SDL_Rect dst{left, top, mapPictureW_, mapPictureH_};
-    SDL_RenderCopy(renderer_, mapPicture_.get(), nullptr, &dst);
+    at = {0, 0, mapPictureW_, mapPictureH_};
+    return mapPicture_.get();
 }
 
 void Game::renderAreaMap() {
@@ -346,7 +347,12 @@ void Game::renderAreaMap() {
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
     SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
     SDL_RenderFillRect(renderer_, &kWindow);
-    drawAreaMapPicture(left, top);
+    SDL_Rect picture;
+    if (SDL_Texture* t = areaMapPicture(picture)) {
+        picture.x += left;
+        picture.y += top;
+        SDL_RenderCopy(renderer_, t, nullptr, &picture);
+    }
     // Black where the hero has not been, a line at a time.
     const ExploredMap& seen = explored();
     for (int y = kWindow.y; y < kWindow.y + kWindow.h; ++y) {
@@ -393,6 +399,68 @@ void Game::renderAreaMap() {
         SDL_RenderFillRect(renderer_, &box);
         uiText(kNameX + 1, kNameY + 1, name, {0, 0, 0, 255});
         uiText(kNameX, kNameY, name, {224, 224, 224, 255});
+    }
+}
+
+void Game::toggleMiniMap() {
+    if (!world_.map || !player_) return;
+    if (!world_.rules.miniMap) return;
+    settings_.miniMap = !settings_.miniMap;
+    saveSettings();
+    showMessage(settings_.miniMap ? "Minimap on" : "Minimap off");
+}
+
+// The area walked so far at the map's scale, the hero in the middle, for
+// playing with: a little see-through, more so where the hero has not been.
+// It lets clicks through to the world. Windows that reach its corner, and
+// the map itself, take its place.
+void Game::renderMiniMap() {
+    if (!settings_.miniMap || !world_.rules.miniMap || !world_.map || !player_ || menuOpen_) return;
+    if (mapOpen_ || missionsOpen_ || rightWindowOpen() || openShop_ || helpOpen_ || cardGame_.open() || changeColor_) return;
+    // First, as drawing one for the first time draws the whole map.
+    SDL_Rect picture;
+    SDL_Texture* t = areaMapPicture(picture);
+    const auto [mx, my] = mapPosition(player_->x, player_->y);
+    const int middleX = kMini.x + kMini.w / 2, middleY = kMini.y + kMini.h / 2;
+    const int left = middleX - mx, top = middleY - my;  // the map's corner
+
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+    const auto fill = [&](const SDL_Rect& r, SDL_Color c) {
+        SDL_SetRenderDrawColor(renderer_, c.r, c.g, c.b, c.a);
+        SDL_RenderFillRect(renderer_, &r);
+    };
+    fill(kMini, {0, 0, 0, kMiniUnseen});
+    // The seen part of the picture, in strips of lines that are alike.
+    if (t) {
+        const ExploredMap& seen = explored();
+        SDL_BlendMode blend = SDL_BLENDMODE_NONE;
+        SDL_GetTextureBlendMode(t, &blend);
+        SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureAlphaMod(t, kMiniSeen);
+        for (const auto& b : seen.seenIn({kMini.x - left, kMini.y - top, kMini.w, kMini.h})) {
+            const SDL_Rect r{b.x, b.y, b.w, b.h};
+            SDL_Rect part;
+            if (!SDL_IntersectRect(&r, &picture, &part)) continue;
+            const SDL_Rect src{part.x - picture.x, part.y - picture.y, part.w, part.h};
+            const SDL_Rect dst{part.x + left, part.y + top, part.w, part.h};
+            SDL_RenderCopy(renderer_, t, &src, &dst);
+        }
+        SDL_SetTextureAlphaMod(t, 255);
+        SDL_SetTextureBlendMode(t, blend);
+    }
+    // The hero: a gold diamond with a dark edge.
+    const auto diamond = [&](int r, SDL_Color c) {
+        for (int y = -r; y <= r; ++y) fill({middleX - (r - std::abs(y)), middleY + y, 2 * (r - std::abs(y)) + 1, 1}, c);
+    };
+    diamond(4, {0, 0, 0, 255});
+    diamond(3, {255, 214, 120, 255});
+    diamond(1, {255, 255, 255, 255});
+    // A frame of iron and bronze, like the windows'.
+    constexpr SDL_Color kEdges[] = {{20, 16, 14, 255}, {150, 114, 62, 255}, {36, 30, 28, 255}};
+    for (int i = 0; i < 3; ++i) {
+        const SDL_Rect r{kMini.x - 1 - i, kMini.y - 1 - i, kMini.w + 2 + 2 * i, kMini.h + 2 + 2 * i};
+        SDL_SetRenderDrawColor(renderer_, kEdges[i].r, kEdges[i].g, kEdges[i].b, 255);
+        SDL_RenderDrawRect(renderer_, &r);
     }
 }
 

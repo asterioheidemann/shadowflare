@@ -1084,6 +1084,14 @@ void testExploredMap() {
     check(m.seenAt(0, 3) && m.seenAt(2, 4) && !m.seenAt(3, 4) && !m.seenAt(0, 2), "reveal marks the block on the map");
     check(!m.seenAt(-1, 3) && !m.seenAt(0, 5), "off the map is never seen");
     check(m.encode() == "10,5,30,3,7,3,7", "the mask is written as runs");
+    using Block = sf::ExploredMap::Block;
+    sf::ExploredMap part(10, 6);
+    part.reveal(1, 1, 3, 2);
+    part.reveal(6, 1, 2, 2);
+    part.reveal(2, 4, 4, 9);
+    check(part.seenIn({-5, -5, 40, 40}) == std::vector<Block>{{1, 1, 3, 2}, {6, 1, 2, 2}, {2, 4, 4, 2}}, "the seen blocks of a map");
+    check(part.seenIn({2, 2, 5, 1}) == std::vector<Block>{{2, 2, 2, 1}, {6, 2, 1, 1}}, "the seen blocks within a part of it");
+    check(part.seenIn({20, 20, 5, 5}).empty(), "nothing is seen off the map");
     const auto back = sf::ExploredMap::decode(m.encode());
     check(back.width == 10 && back.height == 5 && back.seen == m.seen, "the mask survives a write and a read");
     check(sf::ExploredMap::decode(sf::ExploredMap(3, 2).encode()).seen == std::vector<std::uint8_t>(6, 0), "an unseen map");
@@ -1119,6 +1127,8 @@ void testPadBindings() {
     const auto older = sf::PadBindings::parse("use:a,status:mod+rb,menu:menu,modifier:lt");
     check(older.at(B::LB, true) == A::ZoomOut && older.at(B::RB, true) == A::Status && !older.find(A::ZoomIn),
           "older controller buttons gain the zoom where its buttons are free");
+    check(older.at(B::R3, true) == A::MiniMap && !sf::PadBindings::parse("use:mod+r3,menu:menu,modifier:lt").find(A::MiniMap),
+          "and the minimap where its button is free");
     check(sf::PadBindings::parse(older.write()) == older, "an action left without a button stays so");
     check(!sf::PadBindings::parse("menu:menu,modifier:lb").find(A::ZoomOut), "the zoom does not go on the modifier");
 
@@ -1174,6 +1184,10 @@ void testSettings() {
     names.itemNames = true;
     check(sf::Settings::parse(names.write()).itemNames, "item names left on survive a write and a parse");
     check(!defaults.widescreen, "widescreen is off by default");
+    sf::Settings noMap;
+    noMap.miniMap = false;
+    check(defaults.miniMap && sf::Settings::parse("").miniMap && !sf::Settings::parse(noMap.write()).miniMap, "the minimap is on, and kept off once turned off");
+    check(sf::Rules::ours().miniMap && !sf::Rules::original().miniMap, "original mode has no minimap");
     sf::Settings wide;
     wide.widescreen = true;
     check(sf::Settings::parse(wide.write()).widescreen, "widescreen survives a write and a parse");
