@@ -78,6 +78,22 @@ const std::string& Item::shownName() const {
     return unidentified && !def->unidentifiedName.empty() ? def->unidentifiedName : def->name;
 }
 
+std::string Item::stackName() const { return count > 1 ? shownName() + " x" + std::to_string(count) : shownName(); }
+
+bool stacksWith(const Item& a, const Item& b) {
+    if (a.def->isGold() && b.def->isGold()) return true;
+    return a.def == b.def && a.wear == b.wear && a.unidentified == b.unidentified && a.colour == b.colour &&
+           a.modifiers == b.modifiers && a.elementModifiers == b.elementModifiers;
+}
+
+int joinStack(Item& to, Item& from, const StackLimits& limits) {
+    if (!stacksWith(to, from)) return 0;
+    const int moved = std::clamp(limits.most(*to.def) - to.count, 0, from.count);
+    to.count += moved;
+    from.count -= moved;
+    return moved;
+}
+
 // 0x466110. Gold only counts in the first three events, and an accessory
 // overrides everything else in the first four.
 int itemSound(const ItemDef& def, int event) {
@@ -162,23 +178,23 @@ bool Inventory::addGold(int amount) {
     }
     int room = 0;
     for (const auto& p : bag_) {
-        if (p.item.def->isGold()) room += kGoldStack - p.item.count;
+        if (p.item.def->isGold()) room += std::max(0, limits_.gold - p.item.count);
     }
     for (int y = 0; y < kBagHeight; ++y) {
-        for (int x = 0; x < kBagWidth; ++x) room += fits(1, 1, x, y) ? kGoldStack : 0;
+        for (int x = 0; x < kBagWidth; ++x) room += fits(1, 1, x, y) ? limits_.gold : 0;
     }
     if (room < amount) return false;
     for (auto& p : bag_) {
         if (amount == 0) break;
         if (!p.item.def->isGold()) continue;
-        const int put = std::min(amount, kGoldStack - p.item.count);
+        const int put = std::clamp(limits_.gold - p.item.count, 0, amount);
         p.item.count += put;
         amount -= put;
     }
     for (int y = 0; y < kBagHeight && amount > 0; ++y) {
         for (int x = 0; x < kBagWidth && amount > 0; ++x) {
             if (!fits(1, 1, x, y)) continue;
-            const int put = std::min(amount, kGoldStack);
+            const int put = std::min(amount, limits_.gold);
             bag_.push_back({Item{goldDef_, put}, x, y});
             amount -= put;
         }
@@ -205,12 +221,34 @@ bool Inventory::add(const Item& item) {
     if (!item.def) return false;
     if (item.def->isGold()) return addGold(item.count);
     if (item.def->specialPage >= 0) return addSpecial(item);
+    // What the stacks of its kind can take, so that nothing changes when
+    // the rest has no place.
+    Item rest = item;
+    for (const auto& p : bag_) {
+        Item copy = p.item;
+        joinStack(copy, rest, limits_);
+    }
+    const auto fill = [&] {
+        Item moving = item;
+        for (auto& p : bag_) joinStack(p.item, moving, limits_);
+    };
+    if (rest.count <= 0 && item.count > 0) {
+        fill();
+        return true;
+    }
     for (int x = 0; x < kBagWidth; ++x) {
         for (int y = 0; y < kBagHeight; ++y) {
-            if (addAt(item, x, y)) return true;
+            if (!fits(item.def->width, item.def->height, x, y)) continue;
+            fill();
+            return addAt(rest, x, y);
         }
     }
     return false;
+}
+
+void Inventory::gatherStacks() {
+    if (!limits_.joinByHand()) return;
+    sf::gatherStacks(bag_, limits_);
 }
 
 bool Inventory::addAt(const Item& item, int x, int y) {
@@ -220,7 +258,13 @@ bool Inventory::addAt(const Item& item, int x, int y) {
 }
 
 bool Inventory::pickUp(const Item& item) {
-    if (item.def && item.def->cls == Class::Consumable && item.def->effect[0] != 0 && addToBelt(item)) return true;
+    if (item.def && item.def->cls == Class::Consumable && item.def->effect[0] != 0) {
+        // Once the belt has a full stack of them, more go in the bag rather
+        // than in another of its cells.
+        const bool onBelt = limits_.joinByHand() &&
+                            std::ranges::any_of(belt_, [&](const auto& cell) { return cell && stacksWith(*cell, item); });
+        if (onBelt ? joinBelt(item) : addToBelt(item)) return true;
+    }
     return add(item);
 }
 
@@ -232,7 +276,21 @@ const std::optional<Item>& Inventory::beltAt(int x, int y) const {
 
 bool Inventory::fitsBelt(const ItemDef& def) { return def.cls == Class::Consumable && def.width == 1 && def.height == 1; }
 
+bool Inventory::joinBelt(const Item& item) {
+    int room = 0;
+    for (const auto& cell : belt_) {
+        if (cell && stacksWith(*cell, item)) room += std::max(0, limits_.most(*item.def) - cell->count);
+    }
+    if (room < item.count) return false;
+    Item moving = item;
+    for (auto& cell : belt_) {
+        if (cell) joinStack(*cell, moving, limits_);
+    }
+    return true;
+}
+
 bool Inventory::addToBelt(const Item& item) {
+    if (item.def && joinBelt(item)) return true;
     for (int y = 0; y < kBeltHeight; ++y) {
         for (int x = 0; x < kBeltWidth; ++x) {
             if (addToBeltAt(item, x, y)) return true;
@@ -259,6 +317,10 @@ Inventory::Result Inventory::clickBelt(std::optional<Item>& hand, int x, int y) 
         return Result::Done;
     }
     if (!fitsBelt(*hand->def)) return Result::WrongSlot;
+    if (cell && limits_.joinByHand() && joinStack(*cell, *hand, limits_) > 0) {
+        if (hand->count <= 0) hand.reset();
+        return Result::Done;
+    }
     std::swap(cell, hand);
     return Result::Done;
 }
@@ -267,11 +329,19 @@ void Inventory::useUpBelt(int x, int y) {
     const auto& cell = beltAt(x, y);
     if (!cell) return;
     const auto spare = std::ranges::find_if(bag_, [&](const Placed& p) { return p.item.def == cell->def; });
+    auto& slot = belt_[static_cast<std::size_t>(y * kBeltWidth + x)];
+    if (limits_.joinByHand()) {
+        if (--slot->count > 0) return;
+        slot.reset();
+        if (spare == bag_.end()) return;
+        slot = spare->item;
+        bag_.erase(spare);
+        return;
+    }
     if (spare != bag_.end()) {
         use(static_cast<int>(spare - bag_.begin()));
         return;
     }
-    auto& slot = belt_[static_cast<std::size_t>(y * kBeltWidth + x)];
     if (--slot->count <= 0) slot.reset();
 }
 
@@ -295,6 +365,10 @@ Inventory::Result Inventory::clickBag(std::optional<Item>& hand, int x, int y) {
         }
     }
     std::optional<Item> picked;
+    if (covered >= 0 && limits_.joinByHand() && joinStack(bag_[static_cast<std::size_t>(covered)].item, *hand, limits_) > 0) {
+        if (hand->count <= 0) hand.reset();
+        return Result::Done;
+    }
     if (covered >= 0) {
         picked = bag_[static_cast<std::size_t>(covered)].item;
         bag_.erase(bag_.begin() + covered);
@@ -535,7 +609,8 @@ bool Inventory::removeOne(ItemDef::Class cls, std::int32_t code) {
         }
     }
     if (const auto it = std::ranges::find_if(bag_, [&](const Placed& p) { return is(p.item); }); it != bag_.end()) {
-        bag_.erase(it);
+        // One off a stack of consumables.
+        if (cls != Class::Consumable || --it->item.count <= 0) bag_.erase(it);
         return true;
     }
     for (auto& worn : equipped_) {

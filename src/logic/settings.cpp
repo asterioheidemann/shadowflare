@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <format>
 
 namespace sf {
@@ -27,6 +28,15 @@ int Settings::viewWidthFor(int screenW, int screenH, bool wide) {
     // Even, so the panel sits exactly in the middle.
     const auto w = static_cast<int>(static_cast<long long>(screenW) * kViewHeight / screenH);
     return std::clamp(w / 2 * 2, kViewWidth, kMaxViewWidth);
+}
+
+int Settings::canvasScale(int screenW, int screenH, int viewW) {
+    if (screenW <= 0 || screenH <= 0 || viewW <= 0) return 0;
+    const double scale = std::min(static_cast<double>(screenW) / viewW, static_cast<double>(screenH) / kViewHeight);
+    // Off by less than a pixel across the whole view is as good as whole.
+    const double whole = std::round(scale);
+    if (whole >= 1 && std::abs(scale - whole) * viewW < 1) return 0;
+    return static_cast<int>(std::ceil(scale));
 }
 
 int Settings::clickReach() const {
@@ -93,8 +103,11 @@ std::string Settings::write() const {
     out += std::format("zoom={}\n", zoom);
     out += std::format("item_names={}\n", itemNames ? 1 : 0);
     out += std::format("widescreen={}\n", widescreen ? 1 : 0);
+    out += std::format("mini_map={}\n", miniMap ? 1 : 0);
     out += std::format("autosave={}\n", autosave ? 1 : 0);
+    out += std::format("damage_numbers={}\n", damageNumbers ? 1 : 0);
     out += std::format("pad={}\n", pad.write());
+    out += std::format("vibration={}\n", vibration ? 1 : 0);
     return out;
 }
 
@@ -163,7 +176,10 @@ Settings Settings::parse(std::string_view text) {
         else if (key == "zoom") s.zoom = std::clamp(v, kMinZoom, kMaxZoom);
         else if (key == "item_names") s.itemNames = v != 0;
         else if (key == "widescreen") s.widescreen = v != 0;
+        else if (key == "mini_map") s.miniMap = v != 0;
         else if (key == "autosave") s.autosave = v != 0;
+        else if (key == "damage_numbers") s.damageNumbers = v != 0;
+        else if (key == "vibration") s.vibration = v != 0;
     }
     return s;
 }

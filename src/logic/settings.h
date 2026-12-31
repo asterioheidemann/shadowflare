@@ -74,20 +74,33 @@ struct Settings {
     // Ours: a view as wide as the window, up to kMaxViewWidth, in place of
     // the original's 640 x 480 (Rules::widescreen). Original mode never is.
     bool widescreen = false;
+    // Ours: the area walked so far, small in the top right corner (V;
+    // Rules::miniMap). Original mode never has it.
+    bool miniMap = true;
     // Ours: the names of the items on the ground always show (L), not only
     // while Alt is held.
     bool itemNames = false;
     // Ours: save on coming into a town (Rules::autosaveInTown). Original
     // mode never does.
     bool autosave = true;
+    // Ours: what each blow takes from a monster shows over it
+    // (Rules::damageNumbers). Original mode never does.
+    bool damageNumbers = true;
     // Ours: what a game controller's buttons do (the CONTROLLER BUTTONS
     // screen, src/game/pad_remap.cpp).
     PadBindings pad;
+    // Ours: the controller shakes when the hero is hurt (the same screen).
+    bool vibration = true;
 
     // How wide the view is on a screen of this many pixels, kViewHeight
     // high: the original's 640 at 4:3 or narrower and when `wide` is off.
     static constexpr int kViewWidth = 640, kViewHeight = 480, kMaxViewWidth = 1120;
     static int viewWidthFor(int screenW, int screenH, bool wide);
+    // How many times its size a view this wide is drawn at before it is
+    // shrunk onto a screen of this many pixels, so that all its pixels come
+    // out equal: the next whole number up. 0 when the screen is a whole
+    // number of times the view already and it can be drawn straight to it.
+    static int canvasScale(int screenW, int screenH, int viewW);
 
     // Half the side of the square a click reaches, in screen pixels.
     int clickReach() const;

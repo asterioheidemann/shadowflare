@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <format>
+#include <span>
 
 #include "core/log.h"
 #include "formats/binary_reader.h"
@@ -13,6 +14,7 @@
 #include "world/content.h"
 #include "game/game.h"
 #include "game/skin.h"
+#include "logic/item_info.h"
 #include "render/character_draw.h"
 #include "platform/filesystem.h"
 #include "render/tiny_font.h"
@@ -138,6 +140,7 @@ void Game::loadItems() {
         }
     }
     inventory_.setGoldDef(items_.find(ItemDef::Class::Special, 0));
+    inventory_.setStackLimits(stackLimits());
     log::info("Loaded {} item definitions", items_.items.size());
 }
 
@@ -163,7 +166,7 @@ bool Game::give(int itemClass, int code, int count, GiveTo to, int wear) {
         log::warn("No item {}/{}", itemClass, code);
         return false;
     }
-    Item item = Item::make(def, world_.random, def->isGold() ? count : 1);
+    Item item = Item::make(def, world_.random, std::clamp(count, 1, def->isGold() ? std::max(count, 1) : stackLimits().most(*def)));
     item.wear = wear;
     if (to == GiveTo::Ground) {
         if (!player_) return false;
@@ -344,7 +347,7 @@ void Game::pickUpItems() {
             showMessage(std::format("{} gold", item.count));
         } else {
             playSound(0x30);  // a fixed sound, into the belt or the bag; gold is silent (0x449ef0)
-            showMessage(item.shownName());
+            showMessage(item.stackName());
         }
         log::info("Picked up {}{}", item.def->isGold() ? std::format("{} ", item.count) : std::string(), item.def->name);
         it = world_.groundItems.erase(it);
@@ -569,7 +572,7 @@ bool Game::inventoryClick(int x, int y, bool right) {
         if (right) {
             if (hand_) return true;
             const int index = inventory_.indexAt(cx, cy);
-            if (index >= 0 && inventory_.bag()[static_cast<std::size_t>(index)].item.def->isGold()) {
+            if (index >= 0 && splitsStack(inventory_.bag()[static_cast<std::size_t>(index)].item)) {
                 const auto& placed = inventory_.bag()[static_cast<std::size_t>(index)];
                 openGoldSplit(GoldSplit::From::Bag, placed.x, placed.y, x, y);
             } else if (world_.rules.rightClickStores && storageOpen() && index >= 0) {
@@ -786,7 +789,7 @@ void Game::putInWarehouse() {
         return;
     }
     const ItemDef& held = *hand_->def;
-    if (shops_[kStorage].takeIn(hand_, !world_.rules.noEmptyGoldInWarehouse)) {
+    if (shops_[kStorage].takeIn(hand_, !world_.rules.noEmptyGoldInWarehouse, stackLimits())) {
         playSound(itemSound(held, kItemPut));
     } else if (hand_) {
         // The original says nothing and keeps the item in the hand.
@@ -884,6 +887,18 @@ void Game::drawItemMarks(const Item& item, const SDL_Rect& area) {
     // Eight of every sixteen of the original's ticks.
     const bool blinkOn = static_cast<std::uint64_t>(static_cast<double>(ticks_) * kOriginalTicksPerTick) % 16 < 8;
     if (left == 0 || (left * 100 / def.durability <= 9 && blinkOn)) mark(0x10, 1, x, y);
+}
+
+// How many there are in a stack of consumables, in the top left corner:
+// the belt's keys are drawn in the bottom right one. Gold's amount is in
+// its box and in the window's total, as in the original.
+void Game::drawItemCount(const Item& item, const SDL_Rect& area) {
+    if (item.count > 1 && !item.def->isGold()) windowText(area.x + 2, area.y + 2, std::to_string(item.count), {255, 236, 180, 255});
+}
+
+bool Game::splitsStack(const Item& item) const {
+    if (item.def->isGold()) return true;
+    return world_.rules.stackItems && item.count > 1 && item.def->cls == ItemDef::Class::Consumable && (SDL_GetModState() & KMOD_SHIFT) != 0;
 }
 
 // The inventory panel's background: the open pack's Inventory.sheet, or
@@ -1117,67 +1132,107 @@ void Game::renderSpecialButton(int mx, int my) {
 // What the item under the mouse is, in a box centred under the pointer and
 // kept on screen, edged in half-bright white, as the original shows it
 // (0x409160). Ours marks an item too high a level or broken in red on the
-// stats line.
-void Game::renderItemPopup(const Item& item, int mx, int my) {
-    const ItemDef& def = *item.def;
-    std::vector<std::pair<std::string, SDL_Color>> lines;
-    const bool unusable = def.requiredLevel > playerLevel_ || item.broken();
-    const std::string name = def.isGold() ? std::format("{} {}", item.count, item.shownName()) : item.shownName();
-    // The name in its quality's colour, as the original's box draws it, even
-    // before the item is identified.
-    lines.emplace_back(name + (item.unidentified ? "  ?" : ""), qualityColor(def.quality));
-    std::string stats;
-    const auto& s = def.stats;
-    // Unidentified items keep what they do to themselves.
-    if (!item.unidentified) {
-        if (s[ItemDef::kAttack]) stats += std::format("  ATK {}", s[ItemDef::kAttack]);
-        if (s[ItemDef::kDefense]) stats += std::format("  DEF {}", s[ItemDef::kDefense]);
+// stats line, and with `compare` shows beside it the item it would replace,
+// and below what would get better (green) and worse (red) by wearing it. A
+// shop's `price` is grey when there isn't the gold for it.
+void Game::renderItemPopup(const Item& item, int mx, int my, bool compare, std::optional<int> price) {
+    constexpr std::size_t kLineLength = 50;
+    constexpr int kLineStep = 13, kBoxGap = 3;
+    // The windows' bottom edge: the belt is drawn later, and would cover it.
+    constexpr int kBottom = kPanel.y + kPanel.h - 2;
+    constexpr SDL_Color kGold{255, 210, 80, 255}, kGrey{140, 135, 125, 255};
+    constexpr SDL_Color kBonus{150, 200, 255, 255}, kBetter{120, 230, 120, 255}, kNote{160, 150, 130, 255};
+    using Line = std::vector<std::pair<std::string, SDL_Color>>;
+    struct Box {
+        std::vector<Line> lines;
+        int w = 0, h = 0;
+    };
+    // Notes over as many lines as they need.
+    auto addNotes = [&](Box& box, const std::vector<ItemNote>& notes, auto colour) {
+        for (const auto& row : wrapNotes(notes, kLineLength)) {
+            Line line;
+            for (const std::size_t i : row) line.emplace_back((line.empty() ? "" : "  ") + notes[i].text, colour(notes[i]));
+            box.lines.push_back(std::move(line));
+        }
+    };
+    auto describe = [&](Box& box, const Item& it) {
+        const ItemDef& def = *it.def;
+        const bool unusable = def.requiredLevel > playerLevel_ || it.broken();
+        std::string name = def.isGold() ? std::format("{} {}", it.count, it.shownName()) : it.stackName();
+        name.resize(fontCut(name, kLineLength));
+        // The name in its quality's colour, as the original's box draws it,
+        // even before the item is identified.
+        box.lines.push_back({{name + (it.unidentified ? "  ?" : ""), qualityColor(def.quality)}});
+        addNotes(box, itemStats(it), [&](const ItemNote&) { return unusable ? kRed : kWhite; });
+        addNotes(box, itemBonuses(it), [&](const ItemNote&) { return kBonus; });
+    };
+    auto measure = [&](Box& box) {
+        for (const auto& line : box.lines) {
+            int w = 0;
+            for (const auto& [text, colour] : line) w += uiTextWidth(text);
+            box.w = std::max(box.w, w + 8);
+        }
+        box.h = static_cast<int>(box.lines.size()) * kLineStep + 5;
+    };
+    auto draw = [&](const Box& box, int x, int y, Uint8 back) {
+        frame(renderer_, {x - 1, y - 1, box.w + 1, box.h + 1}, {0, 0, 0, back}, {255, 255, 255, 128});
+        for (std::size_t i = 0; i < box.lines.size(); ++i) {
+            int at = x + 4;
+            for (const auto& [text, colour] : box.lines[i]) {
+                uiText(at, y + 3 + static_cast<int>(i) * kLineStep, text, colour);
+                at += uiTextWidth(text);
+            }
+        }
+    };
+
+    Box main;
+    describe(main, item);
+    if (price) {
+        const Line cost{{std::format("{} gold{}", *price, item.count > 1 ? " each" : ""), *price > inventory_.gold() ? kGrey : kGold}};
+        main.lines.insert(main.lines.begin() + 1, cost);
     }
-    if (def.durability > 0) stats += std::format("  DUR {}/{}", item.durability(), def.durability);
-    if (def.weight > 0) stats += std::format("  WT {}", def.weight);
-    if (def.requiredLevel > 1) stats += std::format("  LV {}", def.requiredLevel);
-    if (def.effect[1] > 0) stats += std::format("  +{} HP", def.effect[1]);
-    if (!stats.empty()) lines.emplace_back(stats.substr(2), unusable ? kRed : kWhite);
-    // Its rolled modifiers, shortened.
-    static constexpr const char* kModNames[ItemDef::kModifierCount] = {
-        "ATK", "DEF", "HIT", "EVA", "MATK", "MDEF", "MHIT", "MEVA", "SPD", "WALK", "HP", "MP", "STR",
-        "MLV", "STUN%", "STUN", nullptr, "REGEN", "MREGEN", "MCOST", "REFL%", "REFL", "TABLET", "CAPSULE",
-        "ABS%", "ABS", "GOLD", "MINE", "MINES", "CHANT", "DOG HP", "DOG ATK", "DOG HIT", "DOG DEF",
-        "DOG EVA", "DOG MATK", "DOG MHIT", "DOG MDEF", "DOG MEVA"};
-    std::string mods;
-    for (int i = 0; i < ItemDef::kModifierCount && !item.unidentified; ++i) {
-        const int v = item.modifiers[static_cast<std::size_t>(i)];
-        if (v == 0 || !kModNames[i]) continue;
-        // Recovery in tenths of a percent a second, as the original's
-        // tooltip shows it (0x40aed0).
-        if (i == ItemDef::kModLifeRecovery || i == ItemDef::kModMentalRecovery) {
-            mods += std::format("{}{}{}{}.{}%/s", mods.empty() ? "" : " ", kModNames[i], v < 0 ? "-" : "+", std::abs(v) / 10,
-                                std::abs(v) % 10);
+    const auto comparison = compare && world_.rules.compareItems ? compareWithWorn(inventory_, item) : std::nullopt;
+    if (!comparison) {
+        measure(main);
+        draw(main, std::clamp(mx - main.w / 2, 1, kScreenWidth - main.w), std::clamp(my + 8, 1, kBottom - main.h), 170);
+        return;
+    }
+    if (!comparison->known) {
+        main.lines.push_back({{"Identify to compare", kNote}});
+    } else if (comparison->changes.empty()) {
+        main.lines.push_back({{"Same as what you wear", kNote}});
+    } else {
+        main.lines.push_back({{"If you wear it:", kNote}});
+        addNotes(main, comparison->changes, [&](const ItemNote& n) { return n.better > 0 ? kBetter : kRed; });
+    }
+    Box worn;
+    worn.lines.push_back({{"Wearing now", kNote}});
+    describe(worn, *comparison->worn);
+    measure(main);
+    measure(worn);
+    // The worn item to the left if there is room, else to the right, else
+    // the pair as far left as it must go: the two always fit side by side.
+    int x = std::clamp(mx - main.w / 2, 1, kScreenWidth - main.w);
+    int wornX = x - kBoxGap - worn.w;
+    if (wornX < 1) {
+        if (x + main.w + kBoxGap + worn.w <= kScreenWidth) {
+            wornX = x + main.w + kBoxGap;
         } else {
-            mods += std::format("{}{}{:+d}", mods.empty() ? "" : " ", kModNames[i], v);
+            wornX = 1;
+            x = wornX + worn.w + kBoxGap;
         }
     }
-    if (!mods.empty()) lines.emplace_back(mods, SDL_Color{150, 200, 255, 255});
-
-    int w = 0;
-    for (auto& [text, colour] : lines) {
-        if (text.size() > 50) text.resize(fontCut(text, 50));
-        w = std::max(w, uiTextWidth(text));
-    }
-    w += 8;
-    const int h = static_cast<int>(lines.size()) * 13 + 5;
-    const int x = std::clamp(mx - w / 2, 1, kScreenWidth - w);
-    const int y = std::clamp(my + 8, 1, kScreenHeight - h);
-    frame(renderer_, {x - 1, y - 1, w + 1, h + 1}, {0, 0, 0, 170}, {255, 255, 255, 128});
-    for (std::size_t i = 0; i < lines.size(); ++i) {
-        uiText(x + 4, y + 3 + static_cast<int>(i) * 13, lines[i].first, lines[i].second);
-    }
+    const int y = std::clamp(my + 8, 1, kBottom - std::max(main.h, worn.h));
+    // Darker than the plain box: there is more to read over the bag.
+    draw(worn, wornX, y, 215);
+    draw(main, x, y, 215);
 }
 
 void Game::renderInventory() {
     const SDL_Point mouse = mouseAt();
     const int mx = mouse.x, my = mouse.y;
     const Item* hover = nullptr;
+    bool inBag = false;  // rather than worn
     if (showInventory_) {
         // The panel's picture has the slots and bag cells drawn in; without
         // one, plain rectangles stand in.
@@ -1220,11 +1275,15 @@ void Game::renderInventory() {
             }
             drawItemPicture(*p.item.def, r);
             drawItemMarks(p.item, r);
-            if (inside(r, mx, my)) hover = &p.item;
+            drawItemCount(p.item, r);
+            if (inside(r, mx, my)) {
+                hover = &p.item;
+                inBag = true;
+            }
         }
         renderItemTotals();
         renderSpecialButton(mx, my);
-        if (hover && !hand_) renderItemPopup(*hover, mx, my);
+        if (hover && !hand_) renderItemPopup(*hover, mx, my, inBag);
     }
     if (specialOpen_) renderSpecialWindow(mx, my);
 }
@@ -1235,13 +1294,17 @@ void Game::renderHand() {
     const int mx = mouse.x, my = mouse.y;
     // The warehouse's item under the pointer gets the same box as the
     // bag's (0x409000, 0x4090b0 call 0x409160 as the bag does), drawn here
-    // so the item window doesn't cover it.
-    if (storageHover_ && !hand_ && storageOpen()) renderItemPopup(*storageHover_, mx, my);
-    storageHover_ = nullptr;
+    // so the item window doesn't cover it. A shop's has its price too.
+    if (shopHover_ && !hand_ && openShop_) {
+        const auto price = storageOpen() ? std::nullopt : std::optional(buyPrice(*shopHover_, modifierPrices_));
+        renderItemPopup(*shopHover_, mx, my, true, price);
+    }
+    shopHover_ = nullptr;
     if (hand_) {
         const int w = hand_->def->width * kCell, h = hand_->def->height * kCell;
         drawItemPicture(*hand_->def, {mx - w / 2, my - h / 2, w, h});
         drawItemMarks(*hand_, {mx - w / 2, my - h / 2, w, h});
+        drawItemCount(*hand_, {mx - w / 2, my - h / 2, w, h});
     }
 }
 
@@ -1345,7 +1408,7 @@ void Game::applyItemRequest(const ItemRequest& r) {
             ShopStock& stock = openStock();
             if (hand_) {
                 const ItemDef& held = *hand_->def;
-                const auto result = stock.click(hand_, r.x, r.y);
+                const auto result = stock.click(hand_, r.x, r.y, stackLimits());
                 if (result == Inventory::Result::NoRoom) showMessage("No room there");
                 // Put down in empty cells, or over one item, which is taken up (0x447970).
                 if (result == Inventory::Result::Done) playSound(itemSound(held, hand_ ? kItemTake : kItemPut));
@@ -1364,7 +1427,8 @@ void Game::applyItemRequest(const ItemRequest& r) {
             if (i < 0 || stock.goods[static_cast<std::size_t>(i)].item.def->isGold()) break;
             if (world_.rules.rightClickStores) {
                 takeFromStorage(i);
-            } else if (applyConsumable(*stock.goods[static_cast<std::size_t>(i)].item.def)) {
+            } else if (applyConsumable(*stock.goods[static_cast<std::size_t>(i)].item.def) &&
+                       --stock.goods[static_cast<std::size_t>(i)].item.count <= 0) {
                 stock.goods.erase(stock.goods.begin() + i);
             }
             break;
@@ -1424,11 +1488,85 @@ void Game::renderBelt() {
                              kBeltCell};
             // The panel has the pockets and their keys drawn in.
             if (!panel) frame(renderer_, r, {20, 18, 26, 170}, {110, 100, 80, 220});
-            if (const auto& item = inventory_.beltAt(col, row)) drawItemPicture(*item->def, r);
-            if (panel) continue;
-            // Its key, small in the bottom right corner, as on the original's panel.
-            drawText(renderer_, r.x + r.w - 6, r.y + r.h - 8, std::to_string(row * Inventory::kBeltWidth + col + 1),
-                     {200, 190, 160, 255}, 1);
+            if (const auto& item = inventory_.beltAt(col, row)) {
+                drawItemPicture(*item->def, r);
+                drawItemCount(*item, r);
+            }
+            renderBeltKey(row * Inventory::kBeltWidth + col, r, inventory_.beltAt(col, row).has_value());
+        }
+    }
+}
+
+// What uses a belt cell, on a small bronze plate over its bottom right
+// corner, where the panel's picture has the number of its key: that number,
+// or while a controller is playing the button that Settings::pad gives it.
+// Ours: with the mouse and keyboard, original mode has the bare panel. The
+// cell's top left corner is left for how many there are.
+void Game::renderBeltKey(int index, const SDL_Rect& cell, bool filled) {
+    const PadBindings& pad = settings_.pad;
+    const auto action = static_cast<PadAction>(static_cast<int>(PadAction::Belt1) + index);
+    const auto slot = pad_.inUse ? pad.find(action) : std::nullopt;
+    if (!slot && hasPanelArt() && (originalMode() || !filled)) return;  // the panel's own number does
+
+    constexpr SDL_Color kBronze{214, 184, 120, 255}, kBright{255, 226, 140, 255}, kDull{128, 112, 82, 255};
+    SDL_Color color = filled ? kBronze : kDull;
+    if (slot) {
+        // Dull where the button does something else just now, and bright
+        // while the second actions' button is held for it.
+        PadAction now = pad.at(slot->button, pad_.modifier);
+        if (now == PadAction::None) now = pad.at(slot->button, false);
+        const bool ready = padContext() == PadContext::World && (now == action || !pad_.modifier);
+        if (!ready) color = kDull;
+        else if (filled && pad_.modifier) color = kBright;
+    }
+
+    // An arrow of the d-pad, the two panes of View and the lines of Menu,
+    // as rows of pixels; the other buttons go by their letters.
+    std::span<const std::string_view> picture;
+    static constexpr std::string_view kUp[] = {"...#...", "..###..", ".#####.", "#######"};
+    static constexpr std::string_view kDown[] = {"#######", ".#####.", "..###..", "...#..."};
+    static constexpr std::string_view kLeft[] = {"...#", "..##", ".###", "####", ".###", "..##", "...#"};
+    static constexpr std::string_view kRight[] = {"#...", "##..", "###.", "####", "###.", "##..", "#..."};
+    static constexpr std::string_view kView[] = {"####..", "#..#..", "#.####", "####.#", "..#..#", "..####"};
+    static constexpr std::string_view kMenu[] = {"######", "......", "######", "......", "######"};
+    std::string text, before;
+    if (!slot) {
+        text = pad_.inUse ? "-" : std::to_string(index + 1);
+    } else {
+        if (slot->shifted) before = std::string(PadBindings::label(pad.modifier())).substr(0, 2);
+        switch (slot->button) {
+            case PadButton::Up: picture = kUp; break;
+            case PadButton::Down: picture = kDown; break;
+            case PadButton::Left: picture = kLeft; break;
+            case PadButton::Right: picture = kRight; break;
+            case PadButton::View: picture = kView; break;
+            case PadButton::Menu: picture = kMenu; break;
+            default: text = PadBindings::label(slot->button); break;
+        }
+    }
+    const int glyphW = picture.empty() ? textWidth(text, 1) : static_cast<int>(picture.front().size());
+    const int glyphH = picture.empty() ? textHeight(1) : static_cast<int>(picture.size());
+    const int beforeW = before.empty() ? 0 : textWidth(before, 1) + 2;
+    const int w = std::max(11, beforeW + glyphW + 4);
+    constexpr int h = 11;
+    const SDL_Rect plate{cell.x + 30 - w, cell.y + 30 - h, w, h};
+    frame(renderer_, plate, {18, 13, 9, 225}, {104, 82, 46, 255});
+    int x = plate.x + (w - beforeW - glyphW) / 2;
+    if (!before.empty()) {
+        drawText(renderer_, x, plate.y + 3, before, color, 1);
+        x += beforeW;
+    }
+    const int y = plate.y + (h - glyphH) / 2;
+    if (picture.empty()) {
+        drawText(renderer_, x, y, text, color, 1);
+        return;
+    }
+    SDL_SetRenderDrawColor(renderer_, color.r, color.g, color.b, color.a);
+    for (std::size_t py = 0; py < picture.size(); ++py) {
+        for (std::size_t px = 0; px < picture[py].size(); ++px) {
+            if (picture[py][px] != '#') continue;
+            const SDL_Rect dot{x + static_cast<int>(px), y + static_cast<int>(py), 1, 1};
+            SDL_RenderFillRect(renderer_, &dot);
         }
     }
 }

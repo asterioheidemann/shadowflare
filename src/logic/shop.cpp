@@ -17,7 +17,12 @@ bool ShopStock::fits(int w, int h, int x, int y) const {
     return true;
 }
 
-bool ShopStock::add(const Item& item) {
+bool ShopStock::add(const Item& added, const StackLimits& limits) {
+    Item item = added;
+    if (limits.joinByHand()) {
+        for (auto& g : goods) joinStack(g.item, item, limits);
+        if (item.count <= 0) return true;
+    }
     for (int y = 0; y < kHeight; ++y) {
         for (int x = 0; x < kWidth; ++x) {
             if (fits(item.def->width, item.def->height, x, y)) {
@@ -29,7 +34,7 @@ bool ShopStock::add(const Item& item) {
     return false;
 }
 
-Inventory::Result ShopStock::click(std::optional<Item>& hand, int x, int y) {
+Inventory::Result ShopStock::click(std::optional<Item>& hand, int x, int y, const StackLimits& limits) {
     if (!hand) {
         const int index = indexAt(x, y);
         if (index < 0) return Inventory::Result::Nothing;
@@ -48,6 +53,10 @@ Inventory::Result ShopStock::click(std::optional<Item>& hand, int x, int y) {
         }
     }
     std::optional<Item> picked;
+    if (covered >= 0 && limits.joinByHand() && joinStack(goods[static_cast<std::size_t>(covered)].item, *hand, limits) > 0) {
+        if (hand->count <= 0) hand.reset();
+        return Inventory::Result::Done;
+    }
     if (covered >= 0) {
         picked = goods[static_cast<std::size_t>(covered)].item;
         goods.erase(goods.begin() + covered);
@@ -57,7 +66,7 @@ Inventory::Result ShopStock::click(std::optional<Item>& hand, int x, int y) {
     return Inventory::Result::Done;
 }
 
-bool ShopStock::takeIn(std::optional<Item>& hand, bool emptyGoldStays) {
+bool ShopStock::takeIn(std::optional<Item>& hand, bool emptyGoldStays, const StackLimits& limits) {
     if (!hand) return false;
     if (hand->def->isGold()) {
         // The fullest stack short of 10000; of equals, the one put there
@@ -65,13 +74,13 @@ bool ShopStock::takeIn(std::optional<Item>& hand, bool emptyGoldStays) {
         for (;;) {
             Inventory::Placed* fullest = nullptr;
             for (auto it = goods.rbegin(); it != goods.rend(); ++it) {
-                if (it->item.def->isGold() && it->item.count < Inventory::kGoldStack &&
+                if (it->item.def->isGold() && it->item.count < limits.gold &&
                     (!fullest || it->item.count > fullest->item.count)) {
                     fullest = &*it;
                 }
             }
             if (!fullest) break;
-            const int room = Inventory::kGoldStack - fullest->item.count;
+            const int room = limits.gold - fullest->item.count;
             // All of it fits only with room to spare (the exe compares
             // with <): an exact fill goes the long way round.
             if (hand->count < room) {
@@ -80,11 +89,19 @@ bool ShopStock::takeIn(std::optional<Item>& hand, bool emptyGoldStays) {
                 return false;
             }
             hand->count -= room;
-            fullest->item.count = Inventory::kGoldStack;
+            fullest->item.count = limits.gold;
         }
         if (hand->count == 0 && !emptyGoldStays) {
             hand.reset();
             return false;
+        }
+    }
+    if (limits.joinByHand() && !hand->def->isGold()) {
+        // What the stacks take is stored even if the rest has no place.
+        for (auto& g : goods) joinStack(g.item, *hand, limits);
+        if (hand->count <= 0) {
+            hand.reset();
+            return true;
         }
     }
     if (!add(*hand)) return false;

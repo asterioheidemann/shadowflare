@@ -1,7 +1,8 @@
 // The Settings Menu (Esc in the game, Options on the title menu) and the
 // Help window (H), laid out after the original's: each row names a setting
 // with its choices to the right, the chosen one bright. Rows the engine
-// cannot do yet (no sound) are shown dimmed. A second tab, ours, holds
+// cannot do yet are shown dimmed. They are carved stone, iron and bronze
+// (render/stone.h) like the game's other windows. A second tab, ours, holds
 // debug options and cheats; original mode turns the cheats off.
 #include <algorithm>
 #include <cstdio>
@@ -18,29 +19,42 @@ namespace sf {
 
 namespace {
 
-constexpr SDL_Rect kOptionsPanel{100, 30, 440, 420};
-constexpr int kRowHeight = 18;
-constexpr int kFirstRowY = kOptionsPanel.y + 40;
-constexpr int kChoicesX = kOptionsPanel.x + 210;
+// The menu, laid out by optionsLayout: a stone window in the middle of the
+// screen, as high as its rows need.
+constexpr int kPanelX = 80, kPanelWidth = 480, kPanelMost = 464;
+constexpr int kHeaderHeight = 40;
+constexpr int kWellX = kPanelX + 60, kWellWidth = kPanelWidth - 74;  // the groups' names are left of the wells
+constexpr int kWellPad = 2, kWellGap = 7;
+constexpr int kRowMost = 18, kRowLeast = 14;
+constexpr int kPlateHeight = 16, kPlateStep = 23, kPlateGap = 10;
+constexpr int kNoteHeight = 22;
+constexpr int kChoicesX = kWellX + 158;
 constexpr int kChoiceGap = 12;
 constexpr int kSliderWidth = 180;
+constexpr int kTextHeight = 12;
 
-const SDL_Color kTitle{255, 210, 80, 255};
-const SDL_Color kLabel{225, 220, 205, 255};
+// The colours of the game's own windows: bronze names and pale values.
+const SDL_Color kTitle{255, 214, 120, 255};
+const SDL_Color kLabel{206, 176, 120, 255};
+const SDL_Color kGroup{184, 146, 84, 255};
 const SDL_Color kOn{255, 255, 255, 255};
-const SDL_Color kOff{105, 100, 95, 255};
-const SDL_Color kDimmed{70, 68, 64, 255};
+const SDL_Color kOff{118, 102, 78, 255};
+const SDL_Color kDimmed{74, 68, 62, 255};
 
-void frame(SDL_Renderer* renderer, const SDL_Rect& r, SDL_Color fill, SDL_Color edge) {
+void fill(SDL_Renderer* renderer, const SDL_Rect& r, SDL_Color c) {
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(renderer, fill.r, fill.g, fill.b, fill.a);
+    SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, c.a);
     SDL_RenderFillRect(renderer, &r);
-    SDL_SetRenderDrawColor(renderer, edge.r, edge.g, edge.b, edge.a);
-    SDL_RenderDrawRect(renderer, &r);
 }
 
-constexpr const char* kTabNames[] = {"SETTINGS", "DEBUG"};
-constexpr int kTabGap = 24;
+// Torchlight on what is chosen.
+void light(SDL_Renderer* renderer, const SDL_Rect& r) { fill(renderer, r, {255, 176, 72, 56}); }
+
+bool on(const SDL_Rect& r, int x, int y) { return x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h; }
+
+constexpr int kTabGap = 14, kTabPad = 16;
+
+const char* optionsTabName(int tab, bool inGame) { return tab == 1 ? "DEBUG" : inGame ? "SETTINGS MENU" : "OPTIONS"; }
 
 constexpr const char* kTargetLabels[Settings::kTargetCount] = {"ENEM", "ITEM", "OBJ.", "PEOP", "COMP"};
 
@@ -52,12 +66,15 @@ std::vector<Game::OptionRow> Game::optionRows() const {
     // choices or stepper text, what setOption or stepOption does with it,
     // and a field in Settings. A cheat must do nothing in original mode.
     if (optionsTab_ == OptionsTab::Debug) return {R::XpRate, R::Luck, R::GoldRate, R::UnlockGates, R::UnlockStorage, R::UnlockMagic, R::NoClip, R::InvincibleCompanion, R::ShowFps};
-    std::vector<R> rows{R::ScreenMode,   R::SeeThroughPlayer, R::SeeThroughShadows, R::Darkness,
-                        R::SaveImage,    R::ClickRange,       R::ClickSize,         R::ClickPriority,
-                        R::EffectVolume, R::MusicVolume,      R::OriginalMode,      R::Autosave,
-                        R::Widescreen,   R::Controller};
+    // Rows of a group (optionGroup) go together. First the picture's, with
+    // the screen's own at the top.
+    std::vector<R> rows{R::ScreenMode, R::Widescreen};
     // Only with the original files and our art to draw them with.
     if (canSwapArt()) rows.push_back(R::Art);
+    rows.insert(rows.end(), {R::SeeThroughPlayer, R::SeeThroughShadows, R::Darkness, R::MiniMap, R::SaveImage,  //
+                             R::ClickRange, R::ClickSize, R::ClickPriority,                         //
+                             R::EffectVolume, R::MusicVolume,                                       //
+                             R::OriginalMode, R::Autosave, R::DamageNumbers, R::Controller});
     if (optionsInGame_) {
         rows.insert(rows.end(), {R::MissionList, R::Map, R::Help, R::SaveAndTitle, R::SaveAndExit});
         // Ours: quits without saving. The original's menu has no such row,
@@ -80,6 +97,8 @@ bool Game::optionEnabled(OptionRow row) const {
         case OptionRow::ClickSize: return settings_.clickRange;
         // Ours, so original mode turns it off.
         case OptionRow::Autosave:
+        case OptionRow::DamageNumbers:
+        case OptionRow::MiniMap:
         case OptionRow::Widescreen: return !originalMode();
         // Cheats are ours, so original mode turns them off.
         case OptionRow::XpRate:
@@ -110,39 +129,80 @@ bool Game::optionEnabled(OptionRow row) const {
 
 const char* Game::optionLabel(OptionRow row) {
     switch (row) {
-        case OptionRow::ScreenMode: return "SCREEN MODE AT START";
-        case OptionRow::SeeThroughPlayer: return "SEMI-TRANSPARENT PLAYER";
-        case OptionRow::SeeThroughShadows: return "SEMI-TRANSPARENT SHADOW";
-        case OptionRow::Darkness: return "DISPLAY DARKNESS";
-        case OptionRow::SaveImage: return "SAVE IMAGE AT GAME END";
-        case OptionRow::ClickRange: return "CLICK RANGE";
-        case OptionRow::ClickSize: return "CLICK RANGE SIZE";
-        case OptionRow::ClickPriority: return "CLICK PRIORITY";
-        case OptionRow::EffectVolume: return "EFF. VOLUME";
-        case OptionRow::MusicVolume: return "BGM VOLUME";
-        case OptionRow::OriginalMode: return "ORIGINAL MODE";
-        case OptionRow::Autosave: return "AUTOSAVE IN TOWN";
-        case OptionRow::Widescreen: return "WIDESCREEN";
-        case OptionRow::Controller: return "CONTROLLER BUTTONS";
-        case OptionRow::Art: return "ART";
-        case OptionRow::MissionList: return "MISSION LIST";
-        case OptionRow::Map: return "MAP";
-        case OptionRow::Help: return "HELP";
-        case OptionRow::SaveAndTitle: return "SAVE AND RETURN TO TITLE";
-        case OptionRow::SaveAndExit: return "SAVE AND EXIT";
-        case OptionRow::Exit: return "EXIT";
-        case OptionRow::Back: return "BACK";
-        case OptionRow::XpRate: return "EXPERIENCE RATE";
-        case OptionRow::Luck: return "LUCK";
-        case OptionRow::GoldRate: return "GOLD RATE";
-        case OptionRow::UnlockGates: return "UNLOCK ALL GATES";
-        case OptionRow::UnlockStorage: return "UNLOCK ALL STORAGE";
-        case OptionRow::UnlockMagic: return "UNLOCK ALL MAGIC";
-        case OptionRow::NoClip: return "NO CLIP";
-        case OptionRow::InvincibleCompanion: return "INVINCIBLE COMPANION";
-        case OptionRow::ShowFps: return "SHOW FPS";
+        case OptionRow::ScreenMode: return "Screen Mode at Start";
+        case OptionRow::SeeThroughPlayer: return "Semi-transparent Player";
+        case OptionRow::SeeThroughShadows: return "Semi-transparent Shadow";
+        case OptionRow::Darkness: return "Display Darkness";
+        case OptionRow::SaveImage: return "Save Image at Game End";
+        case OptionRow::ClickRange: return "Click Range";
+        case OptionRow::ClickSize: return "Click Range Size";
+        case OptionRow::ClickPriority: return "Click Priority";
+        case OptionRow::EffectVolume: return "Eff. Volume";
+        case OptionRow::MusicVolume: return "BGM Volume";
+        case OptionRow::OriginalMode: return "Original Mode";
+        case OptionRow::Autosave: return "Autosave in Town";
+        case OptionRow::DamageNumbers: return "Damage Numbers";
+        case OptionRow::Widescreen: return "Widescreen";
+        case OptionRow::MiniMap: return "Minimap";
+        case OptionRow::Controller: return "Controller Buttons";
+        case OptionRow::Art: return "Art";
+        case OptionRow::MissionList: return "Mission List";
+        case OptionRow::Map: return "Map";
+        case OptionRow::Help: return "Help";
+        case OptionRow::SaveAndTitle: return "Save and Return to Title";
+        case OptionRow::SaveAndExit: return "Save and Exit";
+        case OptionRow::Exit: return "Exit";
+        case OptionRow::Back: return "Back";
+        case OptionRow::XpRate: return "Experience Rate";
+        case OptionRow::Luck: return "Luck";
+        case OptionRow::GoldRate: return "Gold Rate";
+        case OptionRow::UnlockGates: return "Unlock All Gates";
+        case OptionRow::UnlockStorage: return "Unlock All Storage";
+        case OptionRow::UnlockMagic: return "Unlock All Magic";
+        case OptionRow::NoClip: return "No Clip";
+        case OptionRow::InvincibleCompanion: return "Invincible Companion";
+        case OptionRow::ShowFps: return "Show FPS";
     }
     return "";
+}
+
+const char* Game::optionGroup(OptionRow row) {
+    switch (row) {
+        case OptionRow::ScreenMode:
+        case OptionRow::Widescreen:
+        case OptionRow::Art:
+        case OptionRow::SeeThroughPlayer:
+        case OptionRow::SeeThroughShadows:
+        case OptionRow::Darkness:
+        case OptionRow::MiniMap:
+        case OptionRow::SaveImage: return "Image";
+        case OptionRow::ClickRange:
+        case OptionRow::ClickSize:
+        case OptionRow::ClickPriority: return "Mouse";
+        case OptionRow::EffectVolume:
+        case OptionRow::MusicVolume: return "Sound";
+        case OptionRow::OriginalMode:
+        case OptionRow::Autosave:
+        case OptionRow::DamageNumbers:
+        case OptionRow::Controller: return "Game";
+        case OptionRow::XpRate:
+        case OptionRow::Luck:
+        case OptionRow::GoldRate: return "Rates";
+        case OptionRow::UnlockGates:
+        case OptionRow::UnlockStorage:
+        case OptionRow::UnlockMagic: return "Unlock";
+        case OptionRow::NoClip:
+        case OptionRow::InvincibleCompanion:
+        case OptionRow::ShowFps: return "Other";
+        case OptionRow::MissionList:
+        case OptionRow::Map:
+        case OptionRow::Help:
+        case OptionRow::SaveAndTitle:
+        case OptionRow::SaveAndExit:
+        case OptionRow::Exit:
+        case OptionRow::Back: return nullptr;
+    }
+    return nullptr;
 }
 
 // The words to pick from on a row, and which one is chosen; none for the
@@ -166,6 +226,8 @@ std::vector<std::string> Game::optionChoices(OptionRow row, int& chosen) const {
         case OptionRow::InvincibleCompanion: return onOff(invincibleCompanion());
         case OptionRow::ShowFps: return onOff(settings_.showFps);
         case OptionRow::Autosave: return onOff(settings_.autosave && !originalMode());
+        case OptionRow::DamageNumbers: return onOff(settings_.damageNumbers && !originalMode());
+        case OptionRow::MiniMap: return onOff(settings_.miniMap && !originalMode());
         case OptionRow::Widescreen: return onOff(settings_.widescreen && !originalMode());
         case OptionRow::Art:
             chosen = ourArt() ? 1 : 0;
@@ -264,15 +326,103 @@ void Game::switchOptionsTab(int by) {
     playSound(0x37);
 }
 
-// The tabs sit side by side, centred where the menu's title was.
-SDL_Rect Game::optionsTabRect(int tab) {
-    const char* first = optionsInGame_ ? "SETTINGS MENU" : "OPTIONS";
-    auto name = [&](int t) { return t == 0 ? std::string(first) : std::string(kTabNames[t]); };
-    int total = 0;
-    for (int t = 0; t < static_cast<int>(OptionsTab::Count); ++t) total += uiTextWidth(name(t)) + (t ? kTabGap : 0);
-    int x = kOptionsPanel.x + (kOptionsPanel.w - total) / 2;
-    for (int t = 0; t < tab; ++t) x += uiTextWidth(name(t)) + kTabGap;
-    return {x - 6, kOptionsPanel.y + 8, uiTextWidth(name(tab)) + 12, kRowHeight};
+// The tabs are two plates side by side, centred at the top.
+std::array<SDL_Rect, 2> Game::optionsTabRects(const SDL_Rect& panel) {
+    const int first = uiTextWidth(optionsTabName(0, optionsInGame_)) + 2 * kTabPad;
+    const int second = uiTextWidth(optionsTabName(1, optionsInGame_)) + 2 * kTabPad;
+    const int x = panel.x + (panel.w - first - kTabGap - second) / 2, y = panel.y + 13;
+    return {SDL_Rect{x, y, first, kPlateHeight}, SDL_Rect{x + first + kTabGap, y, second, kPlateHeight}};
+}
+
+Game::OptionsLayout Game::optionsLayout() {
+    const auto rows = optionRows();
+    const auto groupOf = [&](std::size_t i) { return i < rows.size() ? optionGroup(rows[i]) : nullptr; };
+    // The plates' lines: what opens a window, then what leaves the game.
+    std::array<std::vector<std::size_t>, 2> lines;
+    int settings = 0, wells = 0;
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        if (!groupOf(i)) {
+            const auto row = rows[i];
+            lines[row == OptionRow::SaveAndTitle || row == OptionRow::SaveAndExit || row == OptionRow::Exit].push_back(i);
+            continue;
+        }
+        ++settings;
+        if (i == 0 || groupOf(i - 1) != groupOf(i)) ++wells;
+    }
+    const auto plateLines = static_cast<int>(std::ranges::count_if(lines, [](const auto& l) { return !l.empty(); }));
+    const int around = kHeaderHeight + wells * (2 * kWellPad + kWellGap) + plateLines * kPlateStep + kNoteHeight;
+    const int rowHeight = std::clamp((kPanelMost - around) / std::max(1, settings), kRowLeast, kRowMost);
+
+    OptionsLayout out;
+    out.rows.resize(rows.size());
+    out.plate.resize(rows.size());
+    const int height = around + settings * rowHeight;
+    out.panel = {kPanelX, (kScreenHeight - height) / 2, kPanelWidth, height};
+    out.stone.width = kPanelWidth;
+    out.stone.height = height;
+    const auto carve = [&](StonePart::Kind kind, SDL_Rect at) {
+        at.x -= out.panel.x;
+        at.y -= out.panel.y;
+        out.stone.parts.push_back({kind, at});
+    };
+    for (const SDL_Rect& tab : optionsTabRects(out.panel)) carve(StonePart::Kind::Plate, tab);
+
+    int y = out.panel.y + kHeaderHeight;
+    for (std::size_t i = 0; groupOf(i);) {
+        SDL_Rect well{kWellX, y, kWellWidth, 2 * kWellPad};
+        const char* group = groupOf(i);
+        for (; groupOf(i) == group; ++i) {
+            out.rows[i] = {well.x + kWellPad, well.y + well.h - kWellPad, well.w - 2 * kWellPad, rowHeight};
+            well.h += rowHeight;
+        }
+        carve(StonePart::Kind::Well, well);
+        out.titles.push_back({group, kPanelX + 34, well.y + (well.h - kTextHeight) / 2});
+        y += well.h + kWellGap;
+    }
+    y += 2;
+    for (const auto& line : lines) {
+        if (line.empty()) continue;
+        // As wide as the wells and the names beside them, shared out by
+        // how long the words are.
+        const int across = kPanelWidth - 32, gaps = static_cast<int>(line.size() - 1) * kPlateGap;
+        int words = 0;
+        for (const auto i : line) words += uiTextWidth(optionLabel(rows[i]));
+        const int spare = (across - gaps - words) / static_cast<int>(line.size());
+        int x = kPanelX + 16;
+        for (const auto i : line) {
+            const int w = i == line.back() ? kPanelX + 16 + across - x : uiTextWidth(optionLabel(rows[i])) + spare;
+            out.rows[i] = {x, y, w, kPlateHeight};
+            out.plate[i] = true;
+            carve(StonePart::Kind::Plate, out.rows[i]);
+            x += w + kPlateGap;
+        }
+        y += kPlateStep;
+    }
+    out.noteY = out.panel.y + height - kNoteHeight;
+    return out;
+}
+
+void Game::drawStone(const StoneWindow& window, int x, int y) {
+    auto it = std::ranges::find_if(stones_, [&](const auto& s) { return sameStone(s.first, window); });
+    if (it == stones_.end()) {
+        // Few are ever open: the menu's two tabs, its question and the
+        // screens it leads to.
+        if (stones_.size() >= 8) stones_.erase(stones_.begin());
+        stones_.emplace_back(window, TexturePtr(makeTexture(renderer_, carveStone(window))));
+        it = stones_.end() - 1;
+    }
+    const SDL_Rect at{x, y, window.width, window.height};
+    if (it->second) SDL_RenderCopy(renderer_, it->second.get(), nullptr, &at);
+    else fill(renderer_, at, {42, 40, 47, 255});
+}
+
+void Game::carvedText(int x, int y, std::string_view text, SDL_Color color) {
+    uiText(x + 1, y + 1, text, {0, 0, 0, 255});
+    uiText(x, y, text, color);
+}
+
+void Game::carvedTextCentred(int x, int y, std::string_view text, SDL_Color color) {
+    carvedText(x - uiTextWidth(text) / 2, y, text, color);
 }
 
 void Game::openOptions(bool inGame) {
@@ -380,6 +530,8 @@ void Game::setOption(OptionRow row, int index) {
         case OptionRow::InvincibleCompanion: settings_.invincibleCompanion = index == 0; break;
         case OptionRow::ShowFps: settings_.showFps = index == 0; break;
         case OptionRow::Autosave: settings_.autosave = index == 0; break;
+        case OptionRow::DamageNumbers: settings_.damageNumbers = index == 0; break;
+        case OptionRow::MiniMap: settings_.miniMap = index == 0; break;
         case OptionRow::Widescreen:
             if (settings_.widescreen == (index == 0)) break;
             settings_.widescreen = index == 0;
@@ -453,15 +605,10 @@ void Game::chooseOption(OptionRow row) {
 
 namespace {
 
-// The question and its answers, where the original writes them over its
-// menu (0x4103c0): the question centred on x = 320, YES and NO below.
-constexpr int kQuestionY = 170;
-constexpr SDL_Rect kYes{336, 202, 24, 12};
-constexpr SDL_Rect kNo{384, 202, 36, 12};
-const SDL_Color kAnswer{224, 224, 224, 255};
-const SDL_Color kAnswerLit{64, 64, 224, 255};
-
-bool on(const SDL_Rect& r, int x, int y) { return x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h; }
+// The question asked over the menu, as the original asks it (0x4103c0).
+constexpr SDL_Rect kQuestion{190, 184, 260, 88};
+constexpr SDL_Rect kYes{244, 234, 64, kPlateHeight};
+constexpr SDL_Rect kNo{332, 234, 64, kPlateHeight};
 
 }  // namespace
 
@@ -483,13 +630,14 @@ void Game::answerSaveQuestion(bool yes) {
     }
 }
 
-SDL_Rect Game::optionChoiceRect(int row, int choice) {
+SDL_Rect Game::optionChoiceRect(const OptionsLayout& layout, int row, int choice) {
     int chosen = 0;
     const auto choices = optionChoices(optionRows()[static_cast<std::size_t>(row)], chosen);
     int x = kChoicesX;
     for (int i = 0; i < choice; ++i) x += uiTextWidth(choices[static_cast<std::size_t>(i)]) + kChoiceGap;
     const int w = choice < static_cast<int>(choices.size()) ? uiTextWidth(choices[static_cast<std::size_t>(choice)]) : 0;
-    return {x - 3, kFirstRowY + row * kRowHeight - 3, w + 6, kRowHeight};
+    const SDL_Rect& at = layout.rows[static_cast<std::size_t>(row)];
+    return {x - 3, at.y, w + 6, at.h};
 }
 
 void Game::optionsEvent(const SDL_Event& event) {
@@ -512,15 +660,38 @@ void Game::optionsEvent(const SDL_Event& event) {
     }
     const auto rows = optionRows();
     const int count = static_cast<int>(rows.size());
+    const OptionsLayout layout = optionsLayout();
+    const auto rect = [&](int i) { return layout.rows[static_cast<std::size_t>(i)]; };
+    const auto open = [&](int i) { return optionEnabled(rows[static_cast<std::size_t>(i)]); };
+    // Up and down: on to the next line with a row to choose, round from the
+    // last to the first. From one line of plates to another, the plate
+    // nearest; from a setting, the first.
     auto step = [&](int by) {
-        for (int i = 0; i < count; ++i) {
-            optionsChoice_ = (optionsChoice_ + by + count) % count;
-            if (optionEnabled(rows[static_cast<std::size_t>(optionsChoice_)])) break;
+        const SDL_Rect from = rect(optionsChoice_);
+        const bool plate = layout.plate[static_cast<std::size_t>(optionsChoice_)];
+        const auto aside = [&](int i) { return plate ? std::abs(rect(i).x + rect(i).w / 2 - from.x - from.w / 2) : rect(i).x; };
+        int line = from.y, best = -1;
+        for (int i = (optionsChoice_ + by + count) % count; i != optionsChoice_; i = (i + by + count) % count) {
+            if (rect(i).y == from.y || !open(i)) continue;
+            if (best >= 0 && rect(i).y != line) break;
+            line = rect(i).y;
+            if (best < 0 || aside(i) < aside(best)) best = i;
+        }
+        if (best >= 0) optionsChoice_ = best;
+    };
+    // Left and right among the plates of a line.
+    auto sidestep = [&](int by) {
+        for (int i = optionsChoice_ + by; i >= 0 && i < count && rect(i).y == rect(optionsChoice_).y; i += by) {
+            if (!open(i)) continue;
+            optionsChoice_ = i;
+            break;
         }
     };
-    auto rowAt = [&](int y) {
-        const int row = (y - kFirstRowY + 3) / kRowHeight;
-        return y >= kFirstRowY - 3 && row < count ? row : -1;
+    auto rowAt = [&](int x, int y) {
+        for (int i = 0; i < count; ++i) {
+            if (on(rect(i), x, y)) return i;
+        }
+        return -1;
     };
     // Mouse x on a slider, as a volume: the nearest step to it.
     auto sliderValue = [&](int x) {
@@ -540,7 +711,9 @@ void Game::optionsEvent(const SDL_Event& event) {
                 case SDLK_LEFT:
                 case SDLK_RIGHT: {
                     const int by = event.key.keysym.sym == SDLK_LEFT ? -1 : 1;
-                    if (row == OptionRow::ClickPriority) {
+                    if (layout.plate[static_cast<std::size_t>(optionsChoice_)]) {
+                        sidestep(by);
+                    } else if (row == OptionRow::ClickPriority) {
                         // Left and right turn the order round.
                         setOption(row, by > 0 ? 1 : Settings::kTargetCount - 1);
                     } else if (optionIsSlider(row)) {
@@ -571,7 +744,7 @@ void Game::optionsEvent(const SDL_Event& event) {
                 break;
             }
             optionsDrag_ = -1;
-            if (const int i = rowAt(event.motion.y); i >= 0 && optionEnabled(rows[static_cast<std::size_t>(i)])) optionsChoice_ = i;
+            if (const int i = rowAt(event.motion.x, event.motion.y); i >= 0 && open(i)) optionsChoice_ = i;
             break;
         case SDL_MOUSEBUTTONDOWN: {
             if (event.button.button != SDL_BUTTON_LEFT) break;
@@ -583,15 +756,13 @@ void Game::optionsEvent(const SDL_Event& event) {
                 break;
             }
             for (int t = 0; t < static_cast<int>(OptionsTab::Count); ++t) {
-                const SDL_Rect r = optionsTabRect(t);
-                const SDL_Point p{event.button.x, event.button.y};
-                if (SDL_PointInRect(&p, &r)) {
+                if (on(optionsTabRects(layout.panel)[static_cast<std::size_t>(t)], event.button.x, event.button.y)) {
                     if (t != static_cast<int>(optionsTab_)) switchOptionsTab(t - static_cast<int>(optionsTab_));
                     return;
                 }
             }
-            const int i = rowAt(event.button.y);
-            if (i < 0 || event.button.x < kOptionsPanel.x || event.button.x >= kOptionsPanel.x + kOptionsPanel.w) break;
+            const int i = rowAt(event.button.x, event.button.y);
+            if (i < 0) break;
             const OptionRow row = rows[static_cast<std::size_t>(i)];
             int chosen = 0;
             const auto choices = optionChoices(row, chosen);
@@ -611,7 +782,7 @@ void Game::optionsEvent(const SDL_Event& event) {
                 chooseOption(row);
             } else {
                 for (int c = 0; c < static_cast<int>(choices.size()); ++c) {
-                    const SDL_Rect r = optionChoiceRect(i, c);
+                    const SDL_Rect r = optionChoiceRect(layout, i, c);
                     if (event.button.x >= r.x && event.button.x < r.x + r.w) setOption(row, c);
                 }
             }
@@ -630,72 +801,86 @@ void Game::renderOptions() {
         return;
     }
     shadeScreen(150);
-    frame(renderer_, kOptionsPanel, {14, 12, 18, 235}, {150, 130, 90, 255});
-
+    const OptionsLayout layout = optionsLayout();
+    drawStone(layout.stone, layout.panel.x, layout.panel.y);
+    const auto tabs = optionsTabRects(layout.panel);
     for (int t = 0; t < static_cast<int>(OptionsTab::Count); ++t) {
-        const SDL_Rect r = optionsTabRect(t);
+        const SDL_Rect& r = tabs[static_cast<std::size_t>(t)];
         const bool active = t == static_cast<int>(optionsTab_);
-        if (active) frame(renderer_, r, {60, 45, 20, 200}, {150, 130, 90, 255});
-        const char* name = t == 0 ? (optionsInGame_ ? "SETTINGS MENU" : "OPTIONS") : kTabNames[t];
-        uiText(r.x + 6, kOptionsPanel.y + 12, name, active ? kTitle : kOff);
+        if (active) light(renderer_, r);
+        else fill(renderer_, r, {0, 0, 0, 90});
+        carvedTextCentred(r.x + r.w / 2, r.y + 2, optionsTabName(t, optionsInGame_), active ? kTitle : kOff);
     }
+    for (const auto& title : layout.titles) carvedTextCentred(title.x, title.y, title.text, kGroup);
+    renderOptionRows(layout);
+    const char* note = optionsTab_ == OptionsTab::Debug ? "Tab: settings    Original mode turns the cheats off"
+                       : optionsInGame_                 ? "Esc: back to the game    Tab: debug    Dim rows are not in yet"
+                                                        : "Esc: back    Tab: debug    Dim rows are not in yet";
+    carvedTextCentred(kScreenWidth / 2, layout.noteY, note, kOff);
 
     if (saveQuestion_) {
-        // The question in place of the rows.
-        int mx = 0, my = 0;
-        if (const auto at = pointerPosition()) {
-            mx = static_cast<int>(at->x);
-            my = static_cast<int>(at->y);
-        }
+        shadeScreen(120);
+        StoneWindow box{kQuestion.w, kQuestion.h, {}};
+        for (const SDL_Rect& r : {kYes, kNo}) box.parts.push_back({StonePart::Kind::Plate, {r.x - kQuestion.x, r.y - kQuestion.y, r.w, r.h}});
+        drawStone(box, kQuestion.x, kQuestion.y);
         const char* question = *saveQuestion_ == OptionRow::SaveAndExit ? "Is it O.K. to exit the game?" : "Return to the Title Screen?";
-        uiText(320 - uiTextWidth(question) / 2, kQuestionY, question, kLabel);
-        uiText(kYes.x, kYes.y, "YES", on(kYes, mx, my) ? kAnswerLit : kAnswer);
-        uiText(kNo.x, kNo.y, "NO", on(kNo, mx, my) ? kAnswerLit : kAnswer);
-        return;
+        carvedTextCentred(kScreenWidth / 2, kQuestion.y + 22, question, kOn);
+        const auto at = pointerPosition();
+        for (const auto& [r, answer] : {std::pair{kYes, "YES"}, std::pair{kNo, "NO"}}) {
+            const bool lit = at && on(r, static_cast<int>(at->x), static_cast<int>(at->y));
+            if (lit) light(renderer_, r);
+            carvedTextCentred(r.x + r.w / 2, r.y + 2, answer, lit ? kOn : kTitle);
+        }
     }
+}
+
+void Game::renderOptionRows(const OptionsLayout& layout) {
     const auto rows = optionRows();
     for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
         const OptionRow row = rows[static_cast<std::size_t>(i)];
-        const bool enabled = optionEnabled(row);
-        const int y = kFirstRowY + i * kRowHeight;
+        const SDL_Rect& at = layout.rows[static_cast<std::size_t>(i)];
+        const bool enabled = optionEnabled(row), here = i == optionsChoice_;
+        const int y = at.y + (at.h - kTextHeight) / 2;
+        if (here) light(renderer_, at);
+        const char* label = optionLabel(row);
+        if (layout.plate[static_cast<std::size_t>(i)]) {
+            carvedTextCentred(at.x + at.w / 2, y, label, !enabled ? kDimmed : here ? kOn : kTitle);
+            continue;
+        }
+        if (here) fill(renderer_, {at.x, at.y, 2, at.h}, {255, 214, 120, 255});
+        carvedText(at.x + 8, y, label, !enabled ? kDimmed : here ? kTitle : kLabel);
+
         int chosen = 0;
         const auto choices = optionChoices(row, chosen);
-        const bool action = choices.empty() && !optionIsSlider(row) && !optionIsStepper(row);
-        if (i == optionsChoice_) {
-            SDL_Rect bar{kOptionsPanel.x + 6, y - 3, kOptionsPanel.w - 12, kRowHeight};
-            SDL_SetRenderDrawColor(renderer_, 90, 70, 30, 120);
-            SDL_RenderFillRect(renderer_, &bar);
-        }
-        // The rows that do something are centred, as on the original.
-        const char* label = optionLabel(row);
-        const int lx = action ? kOptionsPanel.x + (kOptionsPanel.w - uiTextWidth(label)) / 2 : kOptionsPanel.x + 16;
-        uiText(lx, y, label, enabled ? kLabel : kDimmed);
-
         if (optionIsSlider(row)) {
+            // Filled with marks like the item window's weight, and a knob.
             const int value = row == OptionRow::EffectVolume ? settings_.effectVolume : settings_.musicVolume;
-            SDL_SetRenderDrawColor(renderer_, enabled ? 160 : 70, enabled ? 140 : 66, enabled ? 100 : 60, 255);
-            SDL_RenderDrawLine(renderer_, kChoicesX, y + 6, kChoicesX + kSliderWidth, y + 6);
-            SDL_Rect knob{kChoicesX + value * kSliderWidth / Settings::kMaxVolume - 3, y + 1, 7, 11};
-            SDL_RenderFillRect(renderer_, &knob);
-        }
-        if (optionIsStepper(row)) {
+            const int middle = at.y + at.h / 2;
+            const int full = value * kSliderWidth / Settings::kMaxVolume;
+            fill(renderer_, {kChoicesX - 2, middle - 4, kSliderWidth + 4, 8}, {104, 80, 44, 255});
+            fill(renderer_, {kChoicesX - 1, middle - 3, kSliderWidth + 2, 6}, {14, 11, 13, 255});
+            for (int x = 0; x < kSliderWidth; x += 4) {
+                fill(renderer_, {kChoicesX + x, middle - 2, 3, 4}, x < full ? SDL_Color{214, 150, 62, 255} : SDL_Color{44, 37, 34, 255});
+            }
+            fill(renderer_, {kChoicesX + full - 4, middle - 6, 8, 12}, {20, 14, 8, 255});
+            fill(renderer_, {kChoicesX + full - 3, middle - 5, 6, 10}, {186, 146, 80, 255});
+            fill(renderer_, {kChoicesX + full - 3, middle - 5, 5, 1}, {255, 226, 150, 255});
+            fill(renderer_, {kChoicesX + full - 3, middle - 5, 1, 9}, {255, 226, 150, 255});
+        } else if (optionIsStepper(row)) {
             const std::string value = optionStepperText(row);
             const int w = uiTextWidth(value);
-            uiText(kChoicesX, y, "<", enabled ? kLabel : kDimmed);
-            uiText(kChoicesX + 14, y, value, enabled ? kOn : kDimmed);
-            uiText(kChoicesX + 22 + w, y, ">", enabled ? kLabel : kDimmed);
+            carvedText(kChoicesX, y, "<", enabled ? kLabel : kDimmed);
+            carvedText(kChoicesX + 14, y, value, enabled ? kOn : kDimmed);
+            carvedText(kChoicesX + 22 + w, y, ">", enabled ? kLabel : kDimmed);
+        } else if (choices.empty()) {
+            // Something to do, or a screen to open.
+            carvedText(kChoicesX, y, row == OptionRow::Controller ? "CHANGE" : "UNLOCK", !enabled ? kDimmed : here ? kOn : kTitle);
         }
         for (int c = 0; c < static_cast<int>(choices.size()); ++c) {
-            const SDL_Rect r = optionChoiceRect(i, c);
             const SDL_Color color = !enabled ? kDimmed : c == chosen ? kOn : kOff;
-            uiText(r.x + 3, y, choices[static_cast<std::size_t>(c)], color);
+            carvedText(optionChoiceRect(layout, i, c).x + 3, y, choices[static_cast<std::size_t>(c)], color);
         }
     }
-    const char* note = optionsTab_ == OptionsTab::Debug ? "TAB FOR SETTINGS   ORIGINAL MODE TURNS THE CHEATS OFF"
-                       : optionsInGame_                 ? "ESC TO GO BACK TO THE GAME   TAB FOR DEBUG   DIM ROWS ARE NOT IN YET"
-                                                        : "ESC TO GO BACK   TAB FOR DEBUG   DIM ROWS ARE NOT IN YET";
-    drawText(renderer_, kOptionsPanel.x + (kOptionsPanel.w - textWidth(note, 1)) / 2, kOptionsPanel.y + kOptionsPanel.h - 14, note,
-             kOff, 1);
 }
 
 // The Debug tab's SHOW FPS: frames drawn in the last second, in the top
@@ -713,7 +898,7 @@ void Game::renderFps() {
     // Until the first second is counted there is nothing to show.
     const std::string text = fps_ ? std::format("FPS {}", fps_) : std::string("FPS --");
     const SDL_Rect back{2, 2, textWidth(text, 1) + 6, 12};
-    frame(renderer_, back, {0, 0, 0, 170}, {0, 0, 0, 170});
+    fill(renderer_, back, {0, 0, 0, 170});
     drawText(renderer_, 5, 4, text, kOn, 1);
 }
 
@@ -742,7 +927,7 @@ void Game::renderHelp() {
         {"X", "SPECIAL ITEMS WINDOW", true},
         {"M", "MAGIC WINDOW", true},
         {"Q", "MISSION LIST", true},
-        {"N", "MAP; ARROWS SCROLL IT, ENTER CENTERS IT", true},
+        {"N / V", "MAP (ARROWS SCROLL, ENTER CENTERS) / MINIMAP (OURS)", true},
         {"R", "SWITCH WALK/RUN", true},
         {"H", "HELP", true},
         {"PRINT SCREEN", "SCREEN SHOT", true},
@@ -751,22 +936,22 @@ void Game::renderHelp() {
         {"ARROWS", "WALK (OURS)", true},
         {"ALT / L", "ITEM NAMES: WHILE HELD / ON-OFF (OURS)", true},
     };
-    const SDL_Rect panel{60, 20, 520, 400};
-    frame(renderer_, panel, {14, 12, 18, 235}, {150, 130, 90, 255});
-    const char* title = "KEYBOARD HELP";
-    uiText(panel.x + (panel.w - uiTextWidth(title)) / 2, panel.y + 10, title, kTitle);
-    int y = panel.y + 34;
+    constexpr SDL_Rect kPanel{54, 10, 532, 398}, kTitlePlate{250, 22, 140, kPlateHeight}, kWell{68, 46, 504, 326};
+    StoneWindow window{kPanel.w, kPanel.h, {}};
+    window.parts.push_back({StonePart::Kind::Plate, {kTitlePlate.x - kPanel.x, kTitlePlate.y - kPanel.y, kTitlePlate.w, kTitlePlate.h}});
+    window.parts.push_back({StonePart::Kind::Well, {kWell.x - kPanel.x, kWell.y - kPanel.y, kWell.w, kWell.h}});
+    drawStone(window, kPanel.x, kPanel.y);
+    carvedTextCentred(kScreenWidth / 2, kTitlePlate.y + 2, "KEYBOARD HELP", kTitle);
+    int y = kWell.y + 3;
     for (const auto& k : kKeys) {
         // Original mode has no item names (Rules::groundItemNames).
         const bool works = k.works && (k.key != std::string_view("ALT / L") || world_.rules.groundItemNames);
-        uiText(panel.x + 20, y, k.key, works ? kTitle : kDimmed);
-        uiText(panel.x + 140, y, k.what, works ? kLabel : kDimmed);
+        carvedText(kWell.x + 14, y, k.key, works ? kTitle : kDimmed);
+        carvedText(kWell.x + 134, y, k.what, works ? kLabel : kDimmed);
         y += 14;
     }
-    const char* mouse = "LEFT CLICK: WALK, ATTACK, TALK, PICK UP   RIGHT CLICK: CAST OR ATTACK";
-    drawText(renderer_, panel.x + (panel.w - textWidth(mouse, 1)) / 2, panel.y + panel.h - 22, mouse, kLabel, 1);
-    const char* close = "H OR ESC TO CLOSE";
-    drawText(renderer_, panel.x + (panel.w - textWidth(close, 1)) / 2, panel.y + panel.h - 12, close, kOff, 1);
+    carvedTextCentred(kScreenWidth / 2, kWell.y + kWell.h + 5, "Left click: walk, attack, talk, pick up    Right click: cast or attack", kLabel);
+    carvedTextCentred(kScreenWidth / 2, kWell.y + kWell.h + 18, "H or Esc to close", kOff);
 }
 
 // Print Screen: the screen as a bitmap in a ScreenShot folder next to the

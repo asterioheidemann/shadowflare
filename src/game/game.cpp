@@ -1,5 +1,6 @@
 #include "game/game.h"
 #include "render/character_draw.h"
+#include "render/render_to.h"
 
 #include <algorithm>
 #include <cctype>
@@ -105,6 +106,7 @@ void Game::loadMap(std::size_t index, const std::string& scenarioDir) {
     if (partner_) partnerHpCarried_ = partner_->state == Partner::State::Dead ? 0 : partner_->hp;
     partner_.reset();
     clearSpells();
+    before_.forget();
     loadMapLayers(index);
     if (!world_.map) return;
     if (!scenarioDir.empty()) {
@@ -182,6 +184,7 @@ void Game::loadScenario(const std::string& dir) {
     talkTarget_.reset();
     objectTarget_.reset();
     labels_.clear();
+    damageNumbers_.clear();
     // The original's scenario scripts name their area with SETCOMPASSES;
     // an open content pack's scenario names it with its title.
     if (!dir.empty() && data_->read(dir + "/scenario.txt") && !world_.control.title.empty()) showAreaName(world_.control.title);
@@ -554,6 +557,8 @@ int Game::viewHeight() const { return shotHeight_ ? shotHeight_ : static_cast<in
 void Game::updateScreenShape() {
     int w = 0, h = 0;
     if (SDL_GetRendererOutputSize(renderer_, &w, &h) != 0) return;
+    outputW_ = w;
+    outputH_ = h;
     const int width = Settings::viewWidthFor(w, h, settings_.widescreen && world_.rules.widescreen);
     if (width == screenWidth_) return;
     const double middle = cameraX_ + viewWidth() / 2.0;
@@ -563,7 +568,30 @@ void Game::updateScreenShape() {
     updateCamera();
 }
 
-// The viewport is set in the window's own pixels: in logical ones SDL would
+SDL_Texture* Game::canvas() {
+    int scale = Settings::canvasScale(outputW_, outputH_, screenWidth_);
+    if (SDL_RendererInfo info{}; scale > 0 && SDL_GetRendererInfo(renderer_, &info) == 0) {
+        while (scale > 1 && ((info.max_texture_width > 0 && screenWidth_ * scale > info.max_texture_width) ||
+                             (info.max_texture_height > 0 && kScreenHeight * scale > info.max_texture_height))) {
+            --scale;
+        }
+    }
+    if (scale == canvasScale_ && screenWidth_ == canvasW_) return canvas_.get();
+    canvasScale_ = scale;
+    canvasW_ = screenWidth_;
+    canvas_.reset();
+    if (scale == 0) return nullptr;
+    canvas_.reset(SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, screenWidth_ * scale, kScreenHeight * scale));
+    if (!canvas_) {
+        log::warn("Even pixels: {}", SDL_GetError());  // the window is drawn to directly, as before
+        return nullptr;
+    }
+    SDL_SetTextureScaleMode(canvas_.get(), SDL_ScaleModeLinear);
+    SDL_SetTextureBlendMode(canvas_.get(), SDL_BLENDMODE_NONE);
+    return canvas_.get();
+}
+
+// The viewport is set in the target's own pixels: in logical ones SDL would
 // round away where the picture starts when the window has black bars.
 Game::Placed::Placed(Game& game, int x) : game_(game), was_(game.placedX_) {
     if (x == was_) return;
@@ -617,6 +645,26 @@ SDL_FPoint Game::onScreen(double px, double py) const {
     return {static_cast<float>((px - std::floor(cameraX_)) * z), static_cast<float>((py - std::floor(cameraY_)) * z)};
 }
 
+Game::AsShown::AsShown(Game& game) : game_(game), cameraX_(game.cameraX_), cameraY_(game.cameraY_) {
+    Character* hero = game.player_ ? &*game.player_ : nullptr;
+    Character* partner = game.partner_ ? &game.partner_->character : nullptr;
+    int realX = 0, realY = 0;
+    if (hero) worldToScreen(static_cast<int>(hero->x), static_cast<int>(hero->y), realX, realY);
+    spots_.emplace(game.before_, game.world_, hero, partner, game.frameAt_);
+    if (!hero) return;
+    // The view goes with the hero to the pixel, so they keep their place on
+    // the screen and the map moves smoothly under them.
+    int x, y;
+    worldToScreen(static_cast<int>(hero->x), static_cast<int>(hero->y), x, y);
+    game.cameraX_ += x - realX;
+    game.cameraY_ += y - realY;
+}
+
+Game::AsShown::~AsShown() {
+    game_.cameraX_ = cameraX_;
+    game_.cameraY_ = cameraY_;
+}
+
 SDL_Texture* Game::worldTexture() {
     const int w = viewWidth(), h = viewHeight();
     if (!worldTexture_ || worldTextureW_ != w || worldTextureH_ != h) {
@@ -645,6 +693,12 @@ void Game::zoomBy(int notches) {
     cameraY_ = middleY - viewHeight() / 2.0;
     updateCamera();
     saveSettings();
+}
+
+void Game::zoomAndTell(int notches) {
+    if (!world_.map || !world_.rules.zoomOut || notches == 0) return;
+    zoomBy(notches);
+    showMessage(std::format("Zoom {}%", settings_.zoom));
 }
 
 // The keys follow the manual's Shortcut Keys page (see docs/controls.md).
@@ -688,10 +742,7 @@ void Game::handleEvent(const SDL_Event& event) {
             // Away from the player zooms in, towards them out (ours; the
             // original has nothing on the wheel).
             const int notches = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -event.wheel.y : event.wheel.y;
-            if (world_.map && world_.rules.zoomOut && notches != 0) {
-                zoomBy(notches);
-                showMessage(std::format("Zoom {}%", settings_.zoom));
-            }
+            zoomAndTell(notches);
             break;
         }
         case SDL_KEYDOWN:
@@ -800,6 +851,7 @@ void Game::handleEvent(const SDL_Event& event) {
                 case SDLK_m: toggleMagicWindow(); break;
                 case SDLK_q: toggleMissions(); break;
                 case SDLK_n: toggleAreaMap(); break;
+                case SDLK_v: toggleMiniMap(); break;
                 case SDLK_HOME:
                     if (world_.map) placePlayer();
                     break;
@@ -844,8 +896,15 @@ void Game::handleEvent(const SDL_Event& event) {
                 break;
             }
             if (event.button.button == SDL_BUTTON_RIGHT && world_.map && player_) {
+                // Both as the frame clicked on showed them.
                 double aimX, aimY;
-                screenToWorld(pixelX(event.button.x), pixelY(event.button.y), aimX, aimY);
+                ClickTarget under, enemyUnder;
+                {
+                    const AsShown shown(*this);
+                    screenToWorld(pixelX(event.button.x), pixelY(event.button.y), aimX, aimY);
+                    under = clickTarget(static_cast<float>(event.button.x), static_cast<float>(event.button.y), ~0u);
+                    enemyUnder = clickTarget(static_cast<float>(event.button.x), static_cast<float>(event.button.y), 1u << Settings::kEnemy);
+                }
                 // A Warrior holding the left button combos (or spins) with
                 // the right whatever spell is chosen (0x448740); with the
                 // attack chosen (F9) the right button alone does (0x441c00).
@@ -853,22 +912,18 @@ void Game::handleEvent(const SDL_Event& event) {
                 } else if (spells_.knows(spells_.selected)) {
                     // The right button casts the chosen spell at the cursor,
                     // or with ours at the monster under it.
-                    double wx, wy;
-                    screenToWorld(pixelX(event.button.x), pixelY(event.button.y), wx, wy);
+                    double wx = aimX, wy = aimY;
                     std::optional<std::size_t> enemy;
-                    if (world_.rules.spellsAimAtEnemy) {
-                        if (const auto target = clickTarget(event.button.x, event.button.y, ~0u); target.kind == Settings::kEnemy) {
-                            enemy = target.index;
-                            wx = world_.actors[target.index].character.x;
-                            wy = world_.actors[target.index].character.y;
-                        }
+                    if (world_.rules.spellsAimAtEnemy && under.kind == Settings::kEnemy) {
+                        enemy = under.index;
+                        wx = world_.actors[under.index].character.x;
+                        wy = world_.actors[under.index].character.y;
                     }
                     startCast(wx, wy, enemy);
                 } else if (startCombo(aimX, aimY)) {
-                } else if (const auto target = clickTarget(static_cast<float>(event.button.x), static_cast<float>(event.button.y), 1u << Settings::kEnemy);
-                           target.kind == Settings::kEnemy) {
+                } else if (enemyUnder.kind == Settings::kEnemy) {
                     // With the attack chosen (F9) it strikes the monster under it.
-                    attackTarget_ = target.index;
+                    attackTarget_ = enemyUnder.index;
                     talkTarget_.reset();
                     objectTarget_.reset();
                 }
@@ -877,7 +932,10 @@ void Game::handleEvent(const SDL_Event& event) {
                 mouseHeld_ = true;
                 // Clicking a person walks up to them to talk, unless
                 // something nearer the front of the click priority is there.
-                const auto target = clickTarget(static_cast<float>(event.button.x), static_cast<float>(event.button.y), ~0u);
+                const auto target = [&] {
+                    const AsShown shown(*this);
+                    return clickTarget(static_cast<float>(event.button.x), static_cast<float>(event.button.y), ~0u);
+                }();
                 if (target.kind == Settings::kPerson && applyTalkRequest(TalkRequest::talkTo(target.index))) {
                     mouseHeld_ = false;
                 } else if (target.kind == Settings::kObject && applyTalkRequest(TalkRequest::useObject(target.index))) {
@@ -949,6 +1007,9 @@ Game::ClickTarget Game::clickTarget(float screenX, float screenY, unsigned kinds
 
 void Game::tick() {
     const DeliverAfter deliver{*this};
+    // On every tick, the ones the world waits through too, so whoever was on
+    // the way somewhere gets there.
+    before_.remember(world_, player_ ? &*player_ : nullptr, partner_ ? &partner_->character : nullptr);
     ++ticks_;
     tickMusic();
     tickPad();
@@ -1020,6 +1081,7 @@ void Game::tick() {
     if (messageTicks_ > 0) --messageTicks_;
     for (auto& l : labels_) --l.ticks;
     std::erase_if(labels_, [](const Label& l) { return l.ticks <= 0; });
+    tickDamageNumbers();
     checkTriggers();
     if (world_.pendingScenario) {
         const auto [number, entry] = *world_.pendingScenario;
@@ -1481,6 +1543,7 @@ void Game::strikePlayer(Actor& enemy, int slot) {
 
 void Game::hurtEnemy(Actor& enemy, int damage, bool bySpell, bool byPartner) {
     if (!enemy.alive()) return;
+    showDamage(enemy, damage, byPartner);
     enemy.hp -= damage;
     if (enemy.hp <= 0) {
         enemy.hp = 0;
@@ -1537,7 +1600,9 @@ void Game::hurtPlayer(int damage, bool magic, Actor* attacker, bool flinch) {
         playSound(0x3c, player_->x, player_->y);
     }
     // Energy Shield takes blows out of MP while there is any.
-    if (!magic && spellOn(kEnergyShield) && playerMp_ > 0) {
+    const bool shielded = !magic && spellOn(kEnergyShield) && playerMp_ > 0;
+    shakeFromBlow(damage, shielded);
+    if (shielded) {
         playerMp_ = std::max(0, playerMp_ - damage);
     } else {
         playerHp_ -= damage;
@@ -1587,8 +1652,28 @@ void Game::hurtPlayer(int damage, bool magic, Actor* attacker, bool flinch) {
 
 void Game::render(double interpolation) {
     updateScreenShape();
+    if (SDL_Texture* picture = canvas()) {
+        {
+            const RenderTo drawing(renderer_, picture);
+            const auto scale = static_cast<float>(canvasScale_);
+            SDL_RenderSetScale(renderer_, scale, scale);
+            renderFrame(interpolation);
+        }
+        SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
+        SDL_RenderClear(renderer_);
+        const SDL_Rect all{0, 0, screenWidth_, kScreenHeight};
+        SDL_RenderCopy(renderer_, picture, nullptr, &all);
+    } else {
+        renderFrame(interpolation);
+    }
+    SDL_RenderPresent(renderer_);
+}
+
+void Game::renderFrame(double interpolation) {
     movePadPointer();
     deliverEvents();  // anything from outside a tick or event (the command line's set-up)
+    frameAt_ = world_.rules.smoothMotion ? interpolation : 1;
+    const AsShown shown(*this);
     hoverOn_ = false;
     if (visual_ && !menuOpen_ && !optionsOpen_) {
         // A story picture covers the game while it shows (0x417bd0).
@@ -1625,7 +1710,6 @@ void Game::render(double interpolation) {
     if (hovering) renderClickSquare();
     inTheMiddle([&] { renderPadHint(); });
     renderPointer();
-    SDL_RenderPresent(renderer_);
 }
 
 void Game::renderMap() {
@@ -1648,10 +1732,10 @@ void Game::renderMap() {
     // Zoomed out, the world is drawn as at full size to a picture of all
     // the screen shows, then shrunk onto it; the names, bars, rain, panel
     // and windows go over that at their own size.
-    SDL_Texture* screen = SDL_GetRenderTarget(renderer_);
     SDL_Texture* world = zoom() < 1 ? worldTexture() : nullptr;
+    std::optional<RenderTo> drawing;
     if (world) {
-        SDL_SetRenderTarget(renderer_, world);
+        drawing.emplace(renderer_, world);
         SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
         SDL_RenderClear(renderer_);
     }
@@ -1784,7 +1868,7 @@ void Game::renderMap() {
     if (darknessShown()) renderDarkness(camX, camY);
     if (showJudge_) renderJudge(camX, camY);
     if (world) {
-        SDL_SetRenderTarget(renderer_, screen);
+        drawing.reset();
         const double z = zoom();
         const SDL_FRect dst{0, 0, static_cast<float>(worldTextureW_ * z), static_cast<float>(worldTextureH_ * z)};
         SDL_RenderCopyF(renderer_, world, nullptr, &dst);
@@ -1794,6 +1878,7 @@ void Game::renderMap() {
     renderRain();
     renderTransportGateName();
     if (worldOnly_) return;  // a save's picture
+    renderDamageNumbers();
     renderItemNames();
     // The panel and the magic bar are under the windows, as the exe
     // layers them (11 and 13 below 14).
@@ -1804,6 +1889,10 @@ void Game::renderMap() {
     }
     renderPowerButton();
     renderCompass();
+    {
+        const Placed at(*this, rightX());
+        renderMiniMap();
+    }
     {
         const Placed at(*this, leftX());
         renderShop();
@@ -1983,6 +2072,49 @@ void Game::renderHealthBars() {
         SDL_Rect fill{back.x + 1, back.y + 1, static_cast<int>(38 * std::clamp(static_cast<double>(a.hp) / a.maxHp, 0.0, 1.0)), 3};
         SDL_SetRenderDrawColor(renderer_, 200, 30, 30, 255);
         SDL_RenderFillRect(renderer_, &fill);
+    }
+}
+
+namespace {
+
+constexpr int kDamageTicks = kTicksPerSecond * 4 / 5;  // how long a damage number shows
+constexpr int kDamageLanes = 3;
+
+}  // namespace
+
+void Game::showDamage(const Actor& enemy, int damage, bool byPartner) {
+    if (!world_.rules.damageNumbers || !settings_.damageNumbers || damage <= 0) return;
+    // The middle lane, or the first one no recent number near here is in.
+    std::array<bool, kDamageLanes> taken{};
+    for (const auto& n : damageNumbers_) {
+        if (n.ticks < kDamageTicks / 2 && std::hypot(n.x - enemy.character.x, n.y - enemy.character.y) < 64) {
+            taken[static_cast<std::size_t>(n.lane)] = true;
+        }
+    }
+    const auto free = std::ranges::find(taken, false);
+    const int lane = free == taken.end() ? 0 : static_cast<int>(free - taken.begin());
+    damageNumbers_.push_back({enemy.character.x, enemy.character.y, damage, byPartner, lane});
+}
+
+void Game::tickDamageNumbers() {
+    for (auto& n : damageNumbers_) ++n.ticks;
+    std::erase_if(damageNumbers_, [](const DamageNumber& n) { return n.ticks >= kDamageTicks; });
+}
+
+// Pale gold for the hero's blows and spells, pale blue for the companion's.
+void Game::renderDamageNumbers() {
+    if (!settings_.damageNumbers) return;  // turned off while some still showed
+    static constexpr std::array<int, kDamageLanes> kLaneX{0, 36, -36};
+    for (const auto& n : damageNumbers_) {
+        int sx, sy;
+        worldToScreen(static_cast<int>(n.x), static_cast<int>(n.y), sx, sy);
+        // Just over the health bar; quick at first, then slowing down.
+        const double left = 1.0 - static_cast<double>(n.ticks) / kDamageTicks;
+        const SDL_FPoint at = onScreen(sx, sy - 100);
+        const int rise = 12 + static_cast<int>(20 * (1.0 - left * left));
+        const std::string text = std::to_string(n.amount);
+        drawText(renderer_, static_cast<int>(at.x) + kLaneX[static_cast<std::size_t>(n.lane)] - textWidth(text) / 2, static_cast<int>(at.y) - rise, text,
+                 n.byPartner ? SDL_Color{150, 205, 255, 255} : SDL_Color{255, 226, 130, 255});
     }
 }
 

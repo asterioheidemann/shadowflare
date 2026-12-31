@@ -55,6 +55,8 @@ struct Item {
     bool broken() const { return def->durability > 0 && wear >= def->durability; }
     // Its name, or the plain one before it is identified.
     const std::string& shownName() const;
+    // The same with how many there are, when there are several: "Tablet x5".
+    std::string stackName() const;
     // What it is worth (0x4661c0 with 0): its price plus what its
     // modifiers add, unless the price is fixed. Shops sell at this.
     int value(const ModifierPrices& prices) const;
@@ -90,24 +92,68 @@ inline constexpr std::array<std::array<int, 3>, 16> kDyes{{
     {250, 750, 650}, {400, 400, 600}, {1000, 400, 600}, {300, 300, 300},
 }};
 
+// How many of an item one place holds. The original keeps every item but
+// gold on its own, and gold in stacks of 10000; ours (Rules::stackItems)
+// stacks consumables too and lets gold pile up higher. A stack made with
+// higher limits stays whole under lower ones, it only stops growing.
+// The element medicines keep to one of each, in their own window.
+struct StackLimits {
+    int consumable = 1;
+    int gold = 10000;
+    static constexpr StackLimits ours() { return {99, 999999}; }
+    int most(const ItemDef& def) const {
+        if (def.isGold()) return gold;
+        return def.cls == ItemDef::Class::Consumable && def.specialPage < 0 ? consumable : 1;
+    }
+    // Whether an item put down on one like it joins it (the original swaps
+    // the two, gold included).
+    bool joinByHand() const { return consumable > 1; }
+};
+
+// Whether two items can share a stack: the same thing in the same state.
+bool stacksWith(const Item& a, const Item& b);
+// Moves as many of `from` onto `to` as its place holds; returns how many.
+int joinStack(Item& to, Item& from, const StackLimits& limits);
+
 // The gold split box (ShadowFlare.exe 0x4429b0): takes `amount` gold from
 // the Gold stack at `index` of a bag or warehouse's list into an empty
 // hand. Less than the stack makes a new Gold item of that much; all of it
 // takes the stack itself. False, with nothing changed, for any other
-// amount, a stack that isn't gold or a full hand.
+// amount, a stack that isn't gold or a full hand. Ours splits a stack of
+// consumables the same way.
 template <class Placed>
 bool splitGold(std::vector<Placed>& list, int index, int amount, const ItemDef* goldDef, std::optional<Item>& hand) {
     if (hand || index < 0 || static_cast<std::size_t>(index) >= list.size() || amount <= 0) return false;
     Item& stack = list[static_cast<std::size_t>(index)].item;
-    if (!stack.def->isGold() || amount > stack.count) return false;
+    if ((!stack.def->isGold() && stack.def->cls != ItemDef::Class::Consumable) || amount > stack.count) return false;
     if (amount == stack.count) {
         hand = stack;
         list.erase(list.begin() + index);
         return true;
     }
-    hand = Item::make(goldDef ? goldDef : stack.def, amount);
+    if (stack.def->isGold()) {
+        hand = Item::make(goldDef ? goldDef : stack.def, amount);
+    } else {
+        hand = stack;
+        hand->count = amount;
+    }
     stack.count -= amount;
     return true;
+}
+
+// Joins like items of a bag or warehouse's list into as few stacks as they
+// need, each in the place of its first.
+template <class Placed>
+void gatherStacks(std::vector<Placed>& list, const StackLimits& limits) {
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        for (std::size_t j = i + 1; j < list.size();) {
+            if (joinStack(list[i].item, list[j].item, limits) > 0 && list[j].item.count <= 0) {
+                list.erase(list.begin() + static_cast<std::ptrdiff_t>(j));
+            } else {
+                ++j;
+            }
+        }
+    }
 }
 
 // The player's bag, worn equipment and gold. Pure rules, no drawing: the
@@ -161,6 +207,14 @@ public:
     void setColour(EquipSlot slot, int colour) {
         if (auto& item = equipped_[static_cast<int>(slot)]) item->colour = colour;
     }
+    // How high items stack, the original's way unless set; clear() keeps it.
+    void setStackLimits(const StackLimits& limits) { limits_ = limits; }
+    const StackLimits& stackLimits() const { return limits_; }
+    // Joins the bag's like items into as few stacks as they need, each in
+    // the place of its first (a save from before stacks). Nothing under the
+    // original's limits.
+    void gatherStacks();
+
     // Gold is carried in the bag as Gold items (special 0) of up to 10000
     // each, as in the original; the item window adds them up (0x466d70).
     // Without a Gold item to make stacks of, a plain counter stands in.
@@ -183,19 +237,23 @@ public:
     // The bag entry covering a cell, or -1.
     int indexAt(int x, int y) const;
     // Puts an item in the first place it fits, column by column from the
-    // left. Gold joins the bag's gold (see addGold), and an item kept on a
+    // left, after filling the stacks of its kind. Gold joins the bag's gold
+    // (see addGold), and an item kept on a
     // special page goes there (see addSpecial). False when the bag is
     // full.
     bool add(const Item& item);
     bool addAt(const Item& item, int x, int y);
     // An item picked up from the ground (0x449ef0): consumables marked for
     // the belt (effect word 0) go in its first free cell, row by row, and
-    // otherwise, like everything else, in the bag.
+    // otherwise, like everything else, in the bag. With stacks, they join
+    // one of their kind on the belt first, and take a free cell there only
+    // when the belt has none of them.
     bool pickUp(const Item& item);
 
     // The belt. Only 1 x 1 consumables go in it.
     const std::optional<Item>& beltAt(int x, int y) const;
     static bool fitsBelt(const ItemDef& def);
+    // Onto the stacks of its kind there, else in the first free cell.
     bool addToBelt(const Item& item);
     bool addToBeltAt(const Item& item, int x, int y);
     // Left click on a belt cell, from the HUD (0x445bd0): picks up what is
@@ -203,13 +261,16 @@ public:
     Result clickBelt(std::optional<Item>& hand, int x, int y);
     // After the item in a belt cell was used: one like it from the bag is
     // used up if there is one, so the belt stays stocked, otherwise the
-    // one in the belt (0x44a5f0, and the keys at 0x442ed6).
+    // one in the belt (0x44a5f0, and the keys at 0x442ed6). With stacks
+    // the belt's own is counted down, so its number shows what is left, and
+    // a stack from the bag takes its place when it runs out.
     void useUpBelt(int x, int y);
 
     // Left click on a bag cell. With an empty hand, picks up the item
     // there. With an item in hand, puts it down with its top-left corner
     // at (x, y); if it covers exactly one item, that one is picked up
-    // instead (they swap).
+    // instead (they swap). On one like it, it joins the stack, and what
+    // does not fit stays in the hand (StackLimits::joinByHand).
     Result clickBag(std::optional<Item>& hand, int x, int y);
 
     // Left click on an equipment slot: takes off what is worn there, puts
@@ -349,6 +410,10 @@ public:
     std::vector<LayerColour> heroColours() const;
 
 private:
+    // All of an item onto the belt's stacks of its kind; false, with
+    // nothing changed, when they have no room for it.
+    bool joinBelt(const Item& item);
+
     std::vector<Placed> bag_;
     std::array<std::vector<Placed>, kSpecialPages> special_;
     std::array<std::optional<Item>, kBeltWidth * kBeltHeight> belt_;
@@ -357,6 +422,7 @@ private:
     std::array<std::optional<Item>, 2> spare_;  // the other set's weapon and shield
     std::array<bool, 4> shared_{};              // set I weapon, set II weapon, set I shield, set II shield
     int gold_ = 0;  // only without a Gold item
+    StackLimits limits_;
     const ItemDef* goldDef_ = nullptr;
 };
 

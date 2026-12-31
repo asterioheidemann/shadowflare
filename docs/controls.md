@@ -35,8 +35,35 @@ Gold still asks how much. That is ours (`rightClickStores`); in original
 mode a right click on either only uses a consumable. Holding the pointer
 over a warehouse item shows the same box as in the bag, in both modes.
 
+Tablets, capsules and other consumables stack, up to 99 in a place, in the
+bag, the belt and the warehouses, with how many in the top left corner, and
+gold stacks up to 999,999. New ones join a stack by themselves, and an item
+dropped on one like it joins it. Shift + right click on a stack of
+consumables asks how many to take, as a right click on gold does. In a
+shop, a right click sells one of the stack and dropping it there sells all
+of it. A belt pocket that runs out fills up again from the bag. Items saved
+before this join into stacks when the hero is loaded; the belt stays as it
+was. The element medicines still come one of each, in the special items
+window. That is ours (`stackItems`); in original mode each consumable takes
+places of its own and gold stacks up to 10,000.
+
 What a click picks when things overlap is set by Click Priority in the
 Settings Menu, and how far from the cursor it reaches by Click Range.
+
+Pointing at a weapon, armour or accessory in the bag, a warehouse or a shop
+also shows, beside its box, the one worn now that it would replace, and under
+its own description what wearing it would change: green for better, red for
+worse. The changes are counted as the game counts what is worn, so a broken
+item gives nothing and a two-handed weapon loses the shield's bonuses. With
+all four accessory places taken it is compared with the first, the one a
+right click replaces; with the slot empty there is nothing to compare.
+Nothing is compared while either item is unidentified. That is ours
+(`compareItems`); original mode shows only the item's own box. A shop's
+goods show the same description as an item in the bag, with the price under
+the name, grey when there isn't the gold for it; in original mode, only the
+name and price. In both
+modes the box takes as many lines as the item's bonuses need
+(`src/logic/item_info.cpp`).
 
 The pointer is the original's (`System/Common/Pattern/System.njp`
 pattern 0, or 1 with a question mark while Identify waits for an item),
@@ -73,6 +100,7 @@ monsters; its people and objects have no names to show.
 | M | magic window, the STATUS window's other tab; drag spells to its bar for F1-F8; see [magic.md](magic.md#the-magic-window) | yes |
 | Q | mission list; see below | yes |
 | N | map (the arrow keys scroll it, Enter centers it) | yes |
+| V | minimap on / off (ours; see [The minimap](#the-minimap)) | yes |
 | R | switch walk / run | yes |
 | H | help window | yes |
 | Print Screen | screen shot, saved as a bitmap in `ScreenShot/` next to the saved game | yes |
@@ -97,7 +125,7 @@ key: ShadowFlare.exe reads Alt with its other keys (the table at
 name of an item shows only under the pointer (0x40ee70). X stays the
 manual's special items window.
 
-Also ours: the scroll wheel zooms the world, 10% a notch, from 100% (the
+Also ours: the scroll wheel (or a [controller](#controller)) zooms the world, 10% a notch, from 100% (the
 original's 640 x 480 view) out to 50%, which shows twice as much of the
 map each way; scrolling towards you zooms out and away zooms back in. The
 panel, the windows, the pointer and the names over characters keep their
@@ -120,6 +148,21 @@ kept in `options.txt` (`widescreen=`). Original mode always has the 4:3
 view. For scripted runs, `--widescreen` turns it on and `--window <w>x<h>`
 sets the window's size; `--click` and `--pointer` then count from the left
 of the wide view.
+
+Also ours (`smoothMotion`): the world moves 20 times a second, and the
+frames drawn in between show the hero, the companion, people, monsters,
+spells and shots part of the way there (`src/world/in_between.h`), with
+the view following the hero, so walking and scrolling are smooth. It costs
+a picture up to a twentieth of a second behind the rules and changes
+nothing else: speeds, blows, rolls and saves are the same. Animations keep
+their own frames. Original mode moves in the original's small jumps.
+
+When the window is not a whole number of times the view's size (1080p is
+2.25 times), a frame is drawn at the next whole number (3 times) and shrunk
+smoothly onto the window (`Game::canvas`), so every pixel of the art comes
+out the same size, with only its edges softened by part of a screen pixel.
+At whole sizes (960 or 1440 high) it is drawn straight to the window. Print
+Screen saves the picture before it is shrunk.
 
 Changed from before: F9 used to load (now F11), N and P used to switch
 maps (now Page Down / Page Up only), and WASD no longer walks (S is the
@@ -146,14 +189,26 @@ one it would be is lit, with its name.
 | Y | companion active / inactive | companion jumps |
 | B | run while held | companion dashes |
 | RT | cast the chosen spell, or attack | |
-| LB / RB | previous / next spell, the attack among them | |
+| LB / RB | previous / next spell, the attack among them | zoom out / in (held: keeps going) |
 | Up, right, down, left | belt items 1-4 | belt items 5-8 |
 | View | items window | map |
 | Menu | Settings Menu | save |
-| Left / right stick click | switch walk / run; increased-power mode | |
+| Left / right stick click | switch walk / run; increased-power mode | (right) minimap on / off |
 
 LT also shows the names of the items on the ground, as Alt does. Loading
 (F11) has no button, so it cannot be pressed by mistake.
+
+The controller shakes when the hero is hurt, harder and longer the more
+health the blow takes, with a light buzz for one the Energy Shield takes
+and a long shake when the hero falls. Only the controller being played
+with shakes. VIBRATION on the CONTROLLER BUTTONS screen turns it off; it
+is kept in `options.txt` (`vibration=`).
+
+Each belt item has a small plate with what uses it: its key (1-8), or
+while the controller is playing, the button it is on, following any change
+made to the buttons. With LT held, the ones it reaches light up and the
+others dim; all are dim while a window or menu has the buttons. Original
+mode leaves the panel as it is with the mouse and keyboard.
 
 In menus and message boxes the d-pad or left stick chooses, A is Enter and
 B is Esc; LB and RB turn the Settings Menu's tabs. Over windows the d-pad
@@ -168,13 +223,27 @@ what the buttons do in the world. It shows a controller with each button's
 action beside it. Choose an action, then press its new button; hold LT
 first to make it that button's second action. The two actions change
 places. Status, magic, special items and the mission list start without a
-button and can be given one. The mouse works too: click an action, then a
+button and can be given one. An `options.txt` from before the zoom had
+buttons gets them on LT+LB and LT+RB where those are free, and one from
+before the minimap gets it on LT and the right stick's click. The mouse works too: click an action, then a
 button on the drawing. The choices are kept in `options.txt` (`pad=`). The
 buttons in menus and windows are fixed.
 
 For scripted runs, `--press` and `--click <tick>:press:` take `pad:+a` and
 `pad:-a` (press and let go of a button), `pad:lx=-0.5` (an axis: lx, ly,
-rx, ry) and `pad:remove`.
+rx, ry) and `pad:remove`. Such a controller has no motors: the log says
+when it would shake.
+
+## The minimap
+
+Ours (`miniMap`; original mode has none): the area walked so far, small and
+a little see-through in the top right corner, with the hero, a gold diamond,
+in the middle. It is the map window's picture at the same scale and shows
+the same part of the area, so what is explored is kept in the saved game. V,
+LT and the right stick's click, or Minimap in the Settings Menu turn it on
+and off. Clicks go through it to the world. The map itself and the windows
+that reach its corner (items, special items, shops, the mission list, help)
+take its place while they are open. The code is in `src/game/area_map.cpp`.
 
 ## Missions
 
@@ -223,11 +292,19 @@ mode does what the original does. The code is in `src/game/game_over.cpp`.
 
 Esc during play opens it; Options on the title menu opens the same rows
 without the save and exit ones. Up/Down choose a row, Left/Right or a click
-change it, Enter steps through it or does it.
+change it, Enter steps through it or does it. The settings are in groups
+(Image, Mouse, Sound, Game), and what opens a window or leaves the game is on
+plates below them, where Left/Right go from one to the next. The menu, its
+question, the Help window and Controller Buttons are carved stone in an iron
+and bronze frame like the game's other windows. The engine draws the stone
+itself (`src/render/stone.cpp`), so it is the same with either art.
 
 | Row | What it does here |
 |---|---|
 | Screen Mode at Start | WINDOW or FULL (full-screen desktop). Ours takes effect at once as well as at the next start. |
+| Widescreen | ours: ON shows more of the map to each side on a wide screen or window, OFF (the default) keeps the original's 4:3 view; see [Keys](#keys). Dimmed in original mode. |
+| Art | ours: ORIGINAL or OURS, the art the original game is drawn with; F12 swaps it too. Only shown when playing with the original files. |
+| Minimap | ours: ON (the default) shows the area walked so far, small, in the top right corner; see [The minimap](#the-minimap). Dimmed in original mode. Saved as `mini_map` in `options.txt`. |
 | Semi-transparent Player | ON draws a faint copy of the hero over walls and trees that hide them |
 | Semi-transparent Shadow | OFF draws shadows solid black |
 | Display Darkness | ON darkens ruins, caves and towers beyond the light round the hero, lamps and glowing monsters, as the original does |
@@ -238,9 +315,8 @@ change it, Enter steps through it or does it.
 | Eff. Volume, BGM Volume | sliders from 0 (silent) to 10, as the original's. Left/Right move a step; click or drag along the bar. The music changes as it plays; effects take the new volume from the next one. Saved in options.txt. |
 | Original Mode | ours: play by the original's rules, bugs included (see `src/logic/rules.h`). Off by default; new games use this, a saved game keeps its own. |
 | Autosave in Town | ours: ON (the default) saves the game, with "Autosaved" on screen, whenever the hero comes into a town from another area: on foot, by warp gate or by Transport. It saves into the hero's own slot (the one last saved or loaded), or the first free one if the hero has never saved. A town is an area's own, the scenario Transport leads to (scenario + 0x60), so the Caravan, Sena's Small Shrine and the Tower of Ordeal's rest floors count too. The original has no autosave, so original mode turns it off and dims the row. Saved in options.txt. |
-| Widescreen | ours: ON shows more of the map to each side on a wide screen or window, OFF (the default) keeps the original's 4:3 view; see [Keys](#keys). Dimmed in original mode. |
+| Damage Numbers | ours: ON (the default) shows how much each blow, shot, spell or mine takes from a monster, rising over its head: gold for the hero's, blue for the companion's. The number is the blow's full strength, even when the monster had less health left. The original shows none, so original mode turns it off and dims the row. Saved as `damage_numbers` in options.txt. |
 | Controller Buttons | ours: opens the screen that changes what a controller's buttons do (see [Controller](#controller)). |
-| Art | ours: ORIGINAL or OURS, the art the original game is drawn with; F12 swaps it too. Only shown when playing with the original files. |
 | Mission List | opens the mission list |
 | Map | opens the area map, as N does |
 | Help | the keyboard help window |
@@ -267,7 +343,7 @@ and this tab. Original mode turns every cheat off and dims its row.
 | Show FPS | ON shows the frames drawn in the last second in the top left corner, in every mode. Off by default; saved as `show_fps`. |
 
 To add an option or cheat: give it an `OptionRow` on the Debug tab in
-`src/game/options.cpp` and a field in `Settings` (`src/logic/settings.h`). A
+`src/game/options.cpp`, with its group in `optionGroup`, and a field in `Settings` (`src/logic/settings.h`). A
 cheat must do nothing in original mode.
 
 The options are kept in `options.txt` next to the saves in SDL's settings

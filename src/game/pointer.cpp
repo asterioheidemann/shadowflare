@@ -105,10 +105,11 @@ std::optional<SDL_FPoint> Game::pointerPosition() const {
 // goes by the viewport, which Placed moves, so this works it out as
 // SDL_RenderSetLogicalSize does.
 SDL_FPoint Game::mouseOnScreen() const {
-    int mx = 0, my = 0, windowW = 0, windowH = 0, w = 0, h = 0;
+    int mx = 0, my = 0, windowW = 0, windowH = 0;
+    const int w = outputW_, h = outputH_;
     SDL_GetMouseState(&mx, &my);
     if (SDL_Window* window = SDL_RenderGetWindow(renderer_)) SDL_GetWindowSize(window, &windowW, &windowH);
-    if (windowW <= 0 || windowH <= 0 || SDL_GetRendererOutputSize(renderer_, &w, &h) != 0 || w <= 0 || h <= 0) return {-1, -1};
+    if (windowW <= 0 || windowH <= 0 || outputW_ <= 0 || outputH_ <= 0) return {-1, -1};
     const double scale = std::min(static_cast<double>(w) / screenWidth_, static_cast<double>(h) / kScreenHeight);
     const double x = static_cast<double>(mx) * w / windowW - (w - screenWidth_ * scale) / 2;
     const double y = static_cast<double>(my) * h / windowH - (h - kScreenHeight * scale) / 2;
@@ -261,7 +262,7 @@ void Game::renderHoverName() {
             if (itemNamesShown()) return;
             const GroundItem& g = world_.groundItems[hover_.index];
             const ItemDef& def = *g.item.def;
-            name = def.isGold() ? std::format("{} Gold", g.item.count) : toFontText(g.item.shownName());
+            name = def.isGold() ? std::format("{} Gold", g.item.count) : toFontText(g.item.stackName());
             color = qualityColor(def.quality);
             wx = g.x;
             wy = g.y;
@@ -349,7 +350,7 @@ std::vector<Game::ItemLabel> Game::itemLabels() const {
     for (const Anchor& a : anchors) {
         const GroundItem& g = world_.groundItems[a.item];
         const ItemDef& def = *g.item.def;
-        std::string name = def.isGold() ? std::format("{} Gold", g.item.count) : toFontText(g.item.shownName());
+        std::string name = def.isGold() ? std::format("{} Gold", g.item.count) : toFontText(g.item.stackName());
         trim(name);
         if (name.empty()) continue;
         // As renderHoverName lays out an item's name.

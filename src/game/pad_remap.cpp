@@ -22,10 +22,10 @@ constexpr SDL_Rect kPanel{10, 6, 620, 468};
 constexpr int kPictureX = 184, kPictureY = 48, kPictureW = 272, kPictureH = 196;
 constexpr int kDetail = 3;  // the picture's pixels per screen pixel
 
-// The list: the actions, then these two.
-constexpr int kDefaults = static_cast<int>(kPadActions), kBack = kDefaults + 1, kChoices = kBack + 1;
+// The list: the actions, then these three.
+constexpr int kVibration = static_cast<int>(kPadActions), kDefaults = kVibration + 1, kBack = kDefaults + 1, kChoices = kBack + 1;
 constexpr int kColumns = 3, kRows = (kChoices + kColumns - 1) / kColumns;
-constexpr int kListX = 24, kListY = 272, kColumnWidth = 200, kRowHeight = 15;
+constexpr int kListX = 24, kListY = 266, kColumnWidth = 200, kRowHeight = 14;
 
 constexpr int kListenTicks = 6 * kTicksPerSecond;
 
@@ -230,6 +230,11 @@ void Game::padRemapChoose(int choice) {
     if (choice == kBack) {
         playSound(0x39);
         padRemap_.reset();
+    } else if (choice == kVibration) {
+        playSound(0x37);
+        settings_.vibration = !settings_.vibration;
+        saveSettings();
+        shakePad(0.6f, 0.4f, 250);  // how it feels, when just turned on
     } else if (choice == kDefaults) {
         playSound(0x38);
         settings_.pad = PadBindings();
@@ -287,7 +292,7 @@ void Game::padRemapButton(PadButton button, bool down) {
     }
     if (modifier) {
         // A look at the second actions; then back to where the choice is.
-        const auto slot = r.choice < kDefaults ? settings_.pad.find(static_cast<PadAction>(r.choice)) : std::nullopt;
+        const auto slot = r.choice < kVibration ? settings_.pad.find(static_cast<PadAction>(r.choice)) : std::nullopt;
         r.shifted = down || (slot && slot->shifted);
         return;
     }
@@ -327,7 +332,7 @@ void Game::padRemapKey(SDL_Keycode key) {
     r.choice = to;
     r.note.clear();
     // The drawing shows where it is.
-    if (to < kDefaults) {
+    if (to < kVibration) {
         if (const auto slot = settings_.pad.find(static_cast<PadAction>(to))) r.shifted = slot->shifted;
     }
 }
@@ -373,10 +378,10 @@ void Game::renderPadRemap() {
     const auto& r = *padRemap_;
     const PadBindings& pad = settings_.pad;
     shadeScreen(150);
-    SDL_SetRenderDrawColor(renderer_, 14, 12, 18, 245);
-    SDL_RenderFillRect(renderer_, &kPanel);
-    SDL_SetRenderDrawColor(renderer_, kLine.r, kLine.g, kLine.b, 255);
-    SDL_RenderDrawRect(renderer_, &kPanel);
+    // The list lies in a well of its own.
+    StoneWindow window{kPanel.w, kPanel.h, {}};
+    window.parts.push_back({StonePart::Kind::Well, {kListX - 4 - kPanel.x, kListY - 6 - kPanel.y, kColumns * kColumnWidth, kRows * kRowHeight + 8}});
+    drawStone(window, kPanel.x, kPanel.y);
 
     auto centred = [&](int y, std::string_view text, SDL_Color color) { uiText((kScreenWidth - uiTextWidth(text)) / 2, y, text, color); };
     centred(14, "CONTROLLER BUTTONS", kTitle);
@@ -387,7 +392,7 @@ void Game::renderPadRemap() {
     const SDL_Rect picture{kPictureX, kPictureY, kPictureW, kPictureH};
     if (padPicture_) SDL_RenderCopy(renderer_, padPicture_.get(), nullptr, &picture);
 
-    const auto chosen = r.choice < kDefaults ? pad.find(static_cast<PadAction>(r.choice)) : std::nullopt;
+    const auto chosen = r.choice < kVibration ? pad.find(static_cast<PadAction>(r.choice)) : std::nullopt;
     auto light = [&](PadButton b, SDL_Color color) {
         if (!padGlow_) return;
         const Place& p = kPlaces[static_cast<std::size_t>(b)];
@@ -435,6 +440,12 @@ void Game::renderPadRemap() {
             SDL_SetRenderDrawColor(renderer_, 90, 70, 30, 150);
             const SDL_Rect bar{at.x - 4, at.y - 2, at.w + 4, at.h};
             SDL_RenderFillRect(renderer_, &bar);
+        }
+        if (c == kVibration) {
+            const std::string_view is = settings_.vibration ? "ON" : "OFF";
+            uiText(at.x, at.y, "VIBRATION", kLabel);
+            uiText(at.x + at.w - 8 - uiTextWidth(is), at.y, is, settings_.vibration ? kTitle : kFaint);
+            continue;
         }
         if (c >= kDefaults) {
             uiText(at.x, at.y, c == kDefaults ? "RESTORE DEFAULTS" : "BACK", kTitle);

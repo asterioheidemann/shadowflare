@@ -78,6 +78,15 @@ Windows `%APPDATA%\ShadowFlare\open\`). Continue on the title opens the Load
 Data screen, which lists them and can delete one. A `save.txt` from an older
 version moves into the first free slot.
 
+A save is written in one step, so a crash or a power cut while saving leaves
+the one before it whole. The last five saves of each hero stay next to it as
+copies, `save1.bak1.txt` (the latest) to `save1.bak5.txt`. When a save is
+damaged or missing, the game loads the latest copy that can be read and says
+so; to go back to an earlier one yourself, close the game and copy it over
+`save1.txt`. Saving over a damaged save keeps that file as
+`save1.damaged.txt`. Deleting a hero on the Load Data screen deletes the
+copies too.
+
 Saves are sealed: encrypted and signed with a key built into the game, so
 they can't be read or changed in a text editor, and a save that was changed
 is refused as damaged. This stops easy editing, not someone who reads the

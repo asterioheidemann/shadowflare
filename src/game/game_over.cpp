@@ -9,11 +9,11 @@
 // Ours (Rules::gameOverWindow) opens a Game Over window there instead: carry
 // on from the hero's last save, or go back to the title. A hero with no save
 // yet carries on as the original does, in town.
-#include <filesystem>
 #include <format>
 
 #include "core/log.h"
 #include "game/game.h"
+#include "platform/save_files.h"
 #include "render/tiny_font.h"
 
 namespace sf {
@@ -48,6 +48,7 @@ void box(SDL_Renderer* renderer, const SDL_Rect& r, SDL_Color fill, SDL_Color ed
 }  // namespace
 
 void Game::fall() {
+    shakePad(1.0f, 0.8f, 700);
     if (fallTicks_ || !player_) return;
     log::info("The player was defeated (tick {})", ticks_);
     fallTicks_ = 0.0;
@@ -96,8 +97,7 @@ void Game::wakeInTown() {
 }
 
 bool Game::heroHasSave() const {
-    std::error_code ec;
-    return !saveFile_.empty() && std::filesystem::exists(saveFile_, ec);
+    return !saveFile_.empty() && saveExists(saveFile_);
 }
 
 void Game::chooseGameOver(bool carryOn) {

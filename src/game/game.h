@@ -46,10 +46,12 @@
 #include "formats/scenario.h"
 #include "formats/scenario_script.h"
 #include "formats/warp_gates.h"
+#include "world/in_between.h"
 #include "world/map.h"
 #include "world/world.h"
 #include "world/world_events.h"
 #include "render/sprite_cache.h"
+#include "render/stone.h"
 
 namespace sf {
 
@@ -195,7 +197,12 @@ public:
 
     // Original mode plays by the original game's rules, bugs included
     // (logic/rules.h). Off by default.
-    void setOriginalMode(bool on) { world_.rules = on ? Rules::original() : Rules::ours(); }
+    void setOriginalMode(bool on) {
+        world_.rules = on ? Rules::original() : Rules::ours();
+        inventory_.setStackLimits(stackLimits());
+    }
+    // How high items stack (Rules::stackItems).
+    StackLimits stackLimits() const { return world_.rules.stackItems ? StackLimits::ours() : StackLimits{}; }
     bool originalMode() const { return world_.rules.originalMode(); }
     // The Debug tab's experience rate in percent; 100 in original mode.
     int xpRate() const { return originalMode() ? Settings::kXpRateNormal : settings_.xpRate; }
@@ -415,9 +422,9 @@ private:
     // open (Rules::rightClickStores).
     void storeFromBag(int index);
     void takeFromStorage(int index);
-    // The warehouse item under the pointer, whose box renderInventory
+    // The warehouse or shop item under the pointer, whose box renderHand
     // draws over both windows; set by renderShop each frame.
-    const Item* storageHover_ = nullptr;
+    const Item* shopHover_ = nullptr;
     void renderShop();
     bool drawShopPicture();
     void closeShop();
@@ -476,6 +483,27 @@ private:
     int panelX(int x) const { return x < kPanelSeam ? x : std::max(kPanelSeam, x - rightX()); }
     // Follows the window's shape and the setting, once a frame.
     void updateScreenShape();
+    // What a frame is drawn to when the window is not a whole number of
+    // times the view's size: the view at the next whole number, which is
+    // then shrunk smoothly onto the window, so every pixel of the art comes
+    // out the same size and still sharp. Null when it is not needed.
+    SDL_Texture* canvas();
+    void renderFrame(double interpolation);  // all of a frame but showing it
+    // While it lives, everyone stands where the last frame showed them
+    // (InBetween), and the view with the hero: for drawing, and for what a
+    // click on that frame meant. Nothing may move while it does.
+    class AsShown {
+    public:
+        explicit AsShown(Game& game);
+        ~AsShown();
+        AsShown(const AsShown&) = delete;
+        AsShown& operator=(const AsShown&) = delete;
+
+    private:
+        Game& game_;
+        double cameraX_, cameraY_;
+        std::optional<InBetween::Shown> spots_;
+    };
     // While it lives, drawing and the pointer (pointerPosition, mouseAt)
     // are in the coordinates of a window that starts at `x`.
     class Placed {
@@ -502,6 +530,7 @@ private:
     // map's (fullSize_).
     double zoom() const;
     void zoomBy(int notches);
+    void zoomAndTell(int notches);  // and shows the new zoom
     // How much of the map the screen shows at that zoom, in map pixels.
     int viewWidth() const;
     int viewHeight() const;
@@ -533,6 +562,18 @@ private:
     void hurtPlayer(int damage, bool magic = false, Actor* attacker = nullptr, bool flinch = true);
     std::optional<std::size_t> enemyAt(float screenX, float screenY) const;
     void renderHealthBars();
+    // Ours, Rules::damageNumbers: what a blow took from a monster, rising
+    // from where it stood and gone in under a second.
+    struct DamageNumber {
+        double x, y;  // world units
+        int amount;
+        bool byPartner;
+        int lane;       // which of three side by side, so quick blows don't cover each other
+        int ticks = 0;  // since the blow
+    };
+    void showDamage(const Actor& enemy, int damage, bool byPartner);
+    void tickDamageNumbers();
+    void renderDamageNumbers();
     void renderMap();
     void renderChips(int camX, int camY);
     void drawObject(const MapObject& o, bool shadows, int camX, int camY, int shadowAlpha);
@@ -587,6 +628,7 @@ private:
     void useBelt(int x, int y);
     bool beltClick(int x, int y, bool right);
     void renderBelt();
+    void renderBeltKey(int index, const SDL_Rect& cell, bool filled);
     void showMessage(std::string text);
     bool inventoryClick(int x, int y, bool right);
     // Right click equip and unequip (Rules::rightClickEquips).
@@ -596,6 +638,10 @@ private:
     std::optional<std::size_t> groundItemAt(float screenX, float screenY) const;
     const SpriteBank* itemBank(const std::string& stem);
     void drawItemMarks(const Item& item, const SDL_Rect& area);
+    void drawItemCount(const Item& item, const SDL_Rect& area);
+    // Whether a right click on a stack asks how many to take: gold always,
+    // consumables with Shift held (ours).
+    bool splitsStack(const Item& item) const;
     void drawItemPicture(const ItemDef& def, const SDL_Rect& area);
     bool drawPanelPicture();
     void renderGroundItems(int camX, int camY);
@@ -632,8 +678,9 @@ private:
     bool goldSplitEvent(const SDL_Event& event);
     void finishGoldSplit();
     void renderGoldSplit();
-    void renderItemPopup(const Item& item, int mx, int my);
-    void renderHand();  // the item held, and the box of the warehouse's under the pointer
+    // `price`, a shop's for the item, goes under its name.
+    void renderItemPopup(const Item& item, int mx, int my, bool compare = false, std::optional<int> price = std::nullopt);
+    void renderHand();  // the item held, and the box of the warehouse's or shop's under the pointer
     // The colours the item and status windows write numbers in (0x405590):
     // plain, lowered by what is worn (red) and raised by it (tan).
     enum Tone { kPlain, kLowered, kRaised };
@@ -1077,6 +1124,9 @@ private:
     bool areaMapKey(SDL_Keycode key);
     void tickAreaMap();
     void renderAreaMap();
+    // Ours (Rules::miniMap): the same, small in the top right corner.
+    void toggleMiniMap();
+    void renderMiniMap();
     // Where the hero is, in the map's pixels (a tenth of the screen's,
     // from the ground's top left corner).
     std::pair<int, int> mapPosition(double worldX, double worldY) const;
@@ -1084,7 +1134,9 @@ private:
     ExploredMap& explored();
     // The area drawn small: the original's Scenario.Njp when the map is the
     // original's own art, else ours, drawn from the map itself.
-    void drawAreaMapPicture(int left, int top);
+    // Null when there is none; `at` is where it goes from the map's top
+    // left corner.
+    SDL_Texture* areaMapPicture(SDL_Rect& at);
     void buildAreaMapPicture();
     // Our picture of the map, drawn from it: w x h pixels, empty if it
     // cannot be drawn.
@@ -1100,7 +1152,7 @@ private:
     enum class OptionsTab { Settings, Debug, Count };
     enum class OptionRow {
         ScreenMode, SeeThroughPlayer, SeeThroughShadows, Darkness, SaveImage, ClickRange, ClickSize, ClickPriority,
-        EffectVolume, MusicVolume, OriginalMode, Autosave, Widescreen, Controller, Art, MissionList, Map, Help, SaveAndTitle, SaveAndExit, Exit, Back,
+        EffectVolume, MusicVolume, OriginalMode, Autosave, DamageNumbers, Widescreen, MiniMap, Controller, Art, MissionList, Map, Help, SaveAndTitle, SaveAndExit, Exit, Back,
         // Debug tab.
         XpRate, Luck, GoldRate, UnlockGates, UnlockStorage, UnlockMagic, NoClip, InvincibleCompanion, ShowFps
     };
@@ -1113,9 +1165,33 @@ private:
     std::string optionStepperText(OptionRow row) const;
     void stepOption(OptionRow row, int by, bool wrap = false);
     void switchOptionsTab(int by);
-    SDL_Rect optionsTabRect(int tab);
+    // Where everything on the menu is, worked out from its rows: settings in
+    // groups, each in a well of its own, and what does something once
+    // chosen on plates below.
+    struct OptionsLayout {
+        SDL_Rect panel{};
+        StoneWindow stone;
+        std::vector<SDL_Rect> rows;  // as optionRows
+        std::vector<bool> plate;     // whether each is a plate
+        struct Title {
+            const char* text;
+            int x, y;
+        };
+        std::vector<Title> titles;
+        int noteY = 0;
+    };
+    OptionsLayout optionsLayout();
+    static const char* optionGroup(OptionRow row);  // null for a plate
+    void renderOptionRows(const OptionsLayout& layout);
+    std::array<SDL_Rect, 2> optionsTabRects(const SDL_Rect& panel);
+    // A stone window (render/stone.h) with its top left corner here. Kept
+    // once made, as long as it stays the same.
+    void drawStone(const StoneWindow& window, int x, int y);
+    // The game's text with its shadow, and centred on x.
+    void carvedText(int x, int y, std::string_view text, SDL_Color color);
+    void carvedTextCentred(int x, int y, std::string_view text, SDL_Color color);
     std::vector<std::string> optionChoices(OptionRow row, int& chosen) const;
-    SDL_Rect optionChoiceRect(int row, int choice);
+    SDL_Rect optionChoiceRect(const OptionsLayout& layout, int row, int choice);
     void setOption(OptionRow row, int index);
     void chooseOption(OptionRow row);
     // The YES / NO question before SAVE AND RETURN TO TITLE and SAVE AND
@@ -1174,6 +1250,10 @@ private:
         // Held actions.
         bool attack = false, use = false, run = false, modifier = false;
         int attackTap = 0;                     // ticks a short press of attack is still remembered
+        int zoom = 0;                          // the way a held zoom button goes: 1 in, -1 out
+        int zoomTicks = 0;                     // how long it has been held
+        Uint64 shakingUntil = 0;               // SDL's clock when the vibration ends
+        float shaking = 0;                     // how strong it is, 0-1
         int useTicks = 0;                      // ticks the stick is ignored for, going to what use was pressed for
         std::optional<std::size_t> useObject;  // held down by use, in world_.control.placements
         bool useHold = false;                  // it has no script of its own: holding it is all
@@ -1208,6 +1288,10 @@ private:
     void padAction(PadAction action, bool down);
     void padArrow(SDL_Keycode key);
     void releasePad();
+    // Shakes the controller being played with: the heavy motor and the
+    // light one, 0-1. A weaker one does not cut a stronger one short.
+    void shakePad(float heavy, float light, int ms);
+    void shakeFromBlow(int damage, bool shielded);
     void closePads();
     void padDisconnected();
     bool padModifierHeld() const { return pad_.inUse && pad_.modifier; }
@@ -1246,7 +1330,7 @@ private:
     // controller with what each button does, and every action below it. Pick
     // an action, then press the button it should be on.
     struct PadRemap {
-        int choice = 0;         // an action, then RESTORE DEFAULTS and BACK
+        int choice = 0;         // an action, then VIBRATION, RESTORE DEFAULTS and BACK
         bool shifted = false;   // the drawing shows the second actions
         int listening = 0;      // ticks left to press a button for the choice
         bool modifierDown = false;  // while listening: the next button gets it as its second action
@@ -1298,6 +1382,7 @@ private:
     std::optional<std::size_t> talkTarget_;                // a person the player is walking up to
     std::optional<std::size_t> objectTarget_;              // a map object likewise, in world_.control.placements
     std::vector<Label> labels_;
+    std::vector<DamageNumber> damageNumbers_;
     int playerHp_ = 0;
     // The hero's point on the attribute disc (player +0x74), which their
     // own element levels come from; the medicines move it (0x44fd10).
@@ -1538,10 +1623,15 @@ private:
     int worldTextureW_ = 0, worldTextureH_ = 0;
     bool fullSize_ = false;
     int screenWidth_ = kScreenWidth;
+    int outputW_ = 0, outputH_ = 0;  // the window's, in its own pixels
+    TexturePtr canvas_;
+    int canvasW_ = 0, canvasScale_ = 0;
     int placedX_ = 0;  // where the window being drawn starts (Placed)
     int shotWidth_ = 0, shotHeight_ = 0;  // the view's size while the area map's picture is drawn (else 0)
 
     double cameraX_ = 0, cameraY_ = 0;  // top-left of the view, in map pixels
+    InBetween before_;       // where everyone was before the last tick
+    double frameAt_ = 1;     // how far from there to now the last frame was
     std::uint64_t ticks_ = 0;
     bool quit_ = false;
     bool menuOpen_ = false;
@@ -1559,6 +1649,7 @@ private:
     int fpsFrames_ = 0, fps_ = 0;
     // The volume slider row being dragged with the mouse, or -1.
     int optionsDrag_ = -1;
+    std::vector<std::pair<StoneWindow, TexturePtr>> stones_;  // drawStone's
     bool helpOpen_ = false;
     int hurtPercent_ = -1;  // --hurt
     bool runMode_ = false;  // R or the RUN button: run instead of walk

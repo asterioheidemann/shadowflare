@@ -27,6 +27,7 @@
 #include "platform/audio.h"
 #include "platform/crash_log.h"
 #include "platform/filesystem.h"
+#include "platform/save_files.h"
 
 namespace {
 
@@ -542,10 +543,10 @@ void frame(void* userData) {
     Uint64 renderStart = workStart;
     if (app.ticks >= 0) {
         // Repeatable runs for tests: the simulation advances one tick per
-        // frame whatever the clock says.
+        // frame whatever the clock says, and is drawn where it ended.
         if (static_cast<long>(app.game->tickCount()) < app.ticks) app.game->tick();
         renderStart = SDL_GetPerformanceCounter();
-        app.game->render(0.0);
+        app.game->render(1.0);
     } else {
         app.accumulator += SDL_min(elapsed, 0.25);
         while (app.accumulator >= kTickSeconds) {
@@ -632,9 +633,7 @@ int convertSave(const std::string& path, bool seal) {
         sf::log::error("{} is not a saved game: {}", path, e.what());
         return EXIT_FAILURE;
     }
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    out << (seal ? sf::sealSave(text) : text);
-    if (!out.flush()) {
+    if (!sf::writeFileSafely(path, seal ? sf::sealSave(text) : text)) {
         sf::log::error("Could not write {}", path);
         return EXIT_FAILURE;
     }
@@ -888,7 +887,7 @@ int main(int argc, char** argv) {
     if (options.saveAtEnd) app.game->saveGame();
     if (app.recording) saveSound(app.recorded, options.recordSound);
     if (!options.screenshot.empty()) {
-        app.game->render(0.0);
+        app.game->render(1.0);
         saveScreenshot(app.renderer, options.screenshot);
     }
     sf::log::info("Exited after {} frames, {} ticks", app.frames, app.game->tickCount());

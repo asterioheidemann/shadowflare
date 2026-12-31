@@ -34,6 +34,9 @@ struct Rules {
     // shows a monster's health only in its name under the pointer
     // (0x40ee70).
     bool healthBarsOverMonsters = true;
+    // How much each blow or spell takes from a monster rises over it
+    // (Settings::damageNumbers). The original only shows its MISS!!.
+    bool damageNumbers = true;
     // The scroll wheel zooms the world out, to half size (Settings::zoom).
     // The original always shows it at 640 x 480.
     bool zoomOut = true;
@@ -41,6 +44,9 @@ struct Rules {
     // map to each side (Settings::widescreen). The original always shows
     // it at 640 x 480.
     bool widescreen = true;
+    // The area walked so far shows small in the top right corner while
+    // playing (Settings::miniMap). The original only has the map window.
+    bool miniMap = true;
     // A chest, lever, door or item under the pointer gets a light outline,
     // so what can be used stands out. The original only draws it a little
     // brighter (0x40ee70), which both modes do.
@@ -64,6 +70,11 @@ struct Rules {
     // original a right click on either only uses a consumable (0x44a6f0,
     // 0x44ab60); items are moved by picking them up and putting them down.
     bool rightClickStores = true;
+    // The box of an item in the bag, the warehouse or a shop has the worn
+    // one it would replace beside it, and lists what wearing it would
+    // change. The original's box only describes the item (0x409160), and
+    // without this a shop's gives only the item's name and price.
+    bool compareItems = true;
     // Gold put in the Warehouse Transfer Box that exactly fills the
     // warehouse's gold stacks leaves a Gold item of 0 behind, which the
     // original puts down in the warehouse (0x446320). Ours drops it.
@@ -103,12 +114,23 @@ struct Rules {
     // Ours refuses the cast, as the stun does a swing.
     bool noCastWhileStunned = true;
 
+    // Tablets, capsules and other consumables stack, up to 99 in a place, in
+    // the bag, the belt and the warehouses, and gold stacks up to 999,999.
+    // In the original each consumable takes places of its own and gold
+    // stacks only up to 10,000 (0x466e10).
+    bool stackItems = true;
+
+    // Frames drawn between two ticks show everyone, and the view, part of
+    // the way there (world/in_between.h). The original draws one frame a
+    // tick, so everything moves in small jumps.
+    bool smoothMotion = true;
+
     bool originalMode() const {
         return !shieldsCostTheirOwnMp && !partnerStatusShowsMagicEvasion && !explosionUsesItsOwnLevel &&
                !dropQualityPerRoll && !missionsClearOnlyWhenTaken && !healthBarsOverMonsters && !zoomOut && !widescreen &&
                !outlineUnderPointer && !rightClickSells && !rightClickEquips && !rightClickStores &&
                !noEmptyGoldInWarehouse && !groundItemNames && !absorptionHeals && !spellsAimAtEnemy && !gameOverWindow &&
-               !autosaveInTown && !noCastWhileStunned;
+               !autosaveInTown && !noCastWhileStunned && !compareItems && !stackItems && !damageNumbers && !miniMap && !smoothMotion;
     }
     static Rules ours() { return {}; }
     static Rules original() {
@@ -121,6 +143,7 @@ struct Rules {
         r.healthBarsOverMonsters = false;
         r.zoomOut = false;
         r.widescreen = false;
+        r.miniMap = false;
         r.outlineUnderPointer = false;
         r.rightClickSells = false;
         r.rightClickEquips = false;
@@ -132,6 +155,10 @@ struct Rules {
         r.gameOverWindow = false;
         r.autosaveInTown = false;
         r.noCastWhileStunned = false;
+        r.compareItems = false;
+        r.stackItems = false;
+        r.damageNumbers = false;
+        r.smoothMotion = false;
         return r;
     }
 };

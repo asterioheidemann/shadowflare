@@ -935,7 +935,7 @@ bool Game::tickPartnerFetch(double toHero) {
         showMessage(item.def->isMine() ? std::string("No room for more mines") : std::format("No room for {}", item.shownName()));
         return true;
     }
-    showMessage(item.def->isGold() ? std::format("{} gold", item.count) : item.shownName());
+    showMessage(item.def->isGold() ? std::format("{} gold", item.count) : item.stackName());
     log::info("The companion fetched {}", item.def->name);
     world_.groundItems.erase(it);
     return true;

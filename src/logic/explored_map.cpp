@@ -17,6 +17,29 @@ void ExploredMap::reveal(int x, int y, int w, int h) {
     }
 }
 
+std::vector<ExploredMap::Block> ExploredMap::seenIn(const Block& within) const {
+    std::vector<Block> out, line;
+    std::size_t above = 0;  // where the last line's blocks start in `out`
+    const int x1 = std::min(width, within.x + within.w), y1 = std::min(height, within.y + within.h);
+    for (int y = std::max(0, within.y); y < y1; ++y) {
+        line.clear();
+        for (int x = std::max(0, within.x); x < x1; ++x) {
+            if (!seenAt(x, y)) continue;
+            if (!line.empty() && line.back().x + line.back().w == x) ++line.back().w;
+            else line.push_back({x, y, 1, 1});
+        }
+        const bool same = std::equal(line.begin(), line.end(), out.begin() + static_cast<std::ptrdiff_t>(above), out.end(),
+                                     [&](const Block& a, const Block& b) { return a.x == b.x && a.w == b.w && b.y + b.h == y; });
+        if (same) {
+            for (std::size_t i = above; i < out.size(); ++i) ++out[i].h;
+        } else {
+            above = out.size();
+            out.insert(out.end(), line.begin(), line.end());
+        }
+    }
+    return out;
+}
+
 std::string ExploredMap::encode() const {
     std::string out = std::format("{},{}", width, height);
     std::uint8_t current = 0;

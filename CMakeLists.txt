@@ -96,6 +96,7 @@ add_library(sf_logic STATIC
     src/logic/card_game.cpp
     src/logic/settings.cpp
     src/logic/pad_bindings.cpp
+    src/logic/item_info.cpp
     src/logic/item_labels.cpp
     src/logic/partner.cpp
     src/logic/lighting.cpp
@@ -115,11 +116,13 @@ endif()
 add_library(sf_world STATIC
     src/core/log.cpp
     src/platform/filesystem.cpp
+    src/platform/save_files.cpp
     src/world/content.cpp
     src/world/map.cpp
     src/world/character.cpp
     src/world/world.cpp
     src/world/monsters.cpp
+    src/world/in_between.cpp
     src/world/world_script.cpp
 )
 target_link_libraries(sf_world PUBLIC sf_logic)
@@ -130,6 +133,7 @@ add_executable(shadowflare
     src/platform/audio.cpp
     src/platform/crash_log.cpp
     src/render/sprite_cache.cpp
+    src/render/stone.cpp
     src/game/skin.cpp
     src/game/game.cpp
     src/game/items.cpp
@@ -216,12 +220,15 @@ if(BUILD_TESTING)
     target_link_libraries(world_test PRIVATE sf_world)
     target_compile_definitions(world_test PRIVATE SF_CONTENT_DIR="${CMAKE_SOURCE_DIR}/content")
     add_test(NAME world COMMAND world_test)
+    add_executable(save_files_test tests/save_files_test.cpp)
+    target_link_libraries(save_files_test PRIVATE sf_world)
+    add_test(NAME save_files COMMAND save_files_test)
 endif()
 
 # Only our own code is built with the sanitizers: fetched SDL2 and Sentry
 # stay as they are (SDL2's shared library will not link with them).
 if(SFE_SANITIZE AND NOT EMSCRIPTEN)
-    foreach(target sf_formats sf_stb sf_logic shadowflare formats_test logic_test inventory_test open_content_test ground_skin_test)
+    foreach(target sf_formats sf_stb sf_logic sf_world shadowflare formats_test logic_test inventory_test open_content_test ground_skin_test world_test save_files_test)
         if(NOT TARGET ${target})
             continue()
         endif()

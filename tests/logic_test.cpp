@@ -983,6 +983,7 @@ void testMagic() {
           "Explosion's level is a switchable fix");
     check(sf::Rules::ours().healthBarsOverMonsters && !sf::Rules::original().healthBarsOverMonsters,
           "health bars over monsters are ours alone");
+    check(sf::Rules::ours().damageNumbers && !sf::Rules::original().damageNumbers, "damage numbers are ours alone");
     check(sf::Rules::ours().zoomOut && !sf::Rules::original().zoomOut, "original mode keeps the world at full size");
     check(sf::Rules::ours().widescreen && !sf::Rules::original().widescreen, "original mode keeps the view at 640 wide");
     check(sf::Rules::ours().outlineUnderPointer && !sf::Rules::original().outlineUnderPointer,
@@ -993,6 +994,7 @@ void testMagic() {
           "wearing and taking off with a right click is ours alone");
     check(sf::Rules::ours().rightClickStores && !sf::Rules::original().rightClickStores,
           "moving items to and from the warehouse with a right click is ours alone");
+    check(sf::Rules::ours().compareItems && !sf::Rules::original().compareItems, "comparing with what is worn is ours alone");
     check(sf::Rules::ours().groundItemNames && !sf::Rules::original().groundItemNames,
           "the names of items on the ground are ours alone");
     check(sf::Rules::ours().noEmptyGoldInWarehouse && !sf::Rules::original().noEmptyGoldInWarehouse,
@@ -1007,6 +1009,7 @@ void testMagic() {
           "only outside original mode does coming into town save the game");
     check(sf::Rules::ours().noCastWhileStunned && !sf::Rules::original().noCastWhileStunned,
           "only outside original mode is a stunned hero kept from casting");
+    check(sf::Rules::ours().stackItems && !sf::Rules::original().stackItems, "consumables stack only outside original mode");
 }
 
 void testPowerMode() {
@@ -1081,6 +1084,14 @@ void testExploredMap() {
     check(m.seenAt(0, 3) && m.seenAt(2, 4) && !m.seenAt(3, 4) && !m.seenAt(0, 2), "reveal marks the block on the map");
     check(!m.seenAt(-1, 3) && !m.seenAt(0, 5), "off the map is never seen");
     check(m.encode() == "10,5,30,3,7,3,7", "the mask is written as runs");
+    using Block = sf::ExploredMap::Block;
+    sf::ExploredMap part(10, 6);
+    part.reveal(1, 1, 3, 2);
+    part.reveal(6, 1, 2, 2);
+    part.reveal(2, 4, 4, 9);
+    check(part.seenIn({-5, -5, 40, 40}) == std::vector<Block>{{1, 1, 3, 2}, {6, 1, 2, 2}, {2, 4, 4, 2}}, "the seen blocks of a map");
+    check(part.seenIn({2, 2, 5, 1}) == std::vector<Block>{{2, 2, 2, 1}, {6, 2, 1, 1}}, "the seen blocks within a part of it");
+    check(part.seenIn({20, 20, 5, 5}).empty(), "nothing is seen off the map");
     const auto back = sf::ExploredMap::decode(m.encode());
     check(back.width == 10 && back.height == 5 && back.seen == m.seen, "the mask survives a write and a read");
     check(sf::ExploredMap::decode(sf::ExploredMap(3, 2).encode()).seen == std::vector<std::uint8_t>(6, 0), "an unseen map");
@@ -1108,6 +1119,18 @@ void testPadBindings() {
     sf::Settings s;
     s.pad = b;
     check(sf::Settings::parse(s.write()).pad == b, "changed controller buttons are kept in the options");
+
+    s.vibration = false;
+    check(!sf::Settings::parse(s.write()).vibration && sf::Settings::parse("").vibration, "the controller's vibration is on, and kept off once turned off");
+
+    // options.txt from before the zoom had buttons.
+    const auto older = sf::PadBindings::parse("use:a,status:mod+rb,menu:menu,modifier:lt");
+    check(older.at(B::LB, true) == A::ZoomOut && older.at(B::RB, true) == A::Status && !older.find(A::ZoomIn),
+          "older controller buttons gain the zoom where its buttons are free");
+    check(older.at(B::R3, true) == A::MiniMap && !sf::PadBindings::parse("use:mod+r3,menu:menu,modifier:lt").find(A::MiniMap),
+          "and the minimap where its button is free");
+    check(sf::PadBindings::parse(older.write()) == older, "an action left without a button stays so");
+    check(!sf::PadBindings::parse("menu:menu,modifier:lb").find(A::ZoomOut), "the zoom does not go on the modifier");
 
     sf::PadBindings m;
     check(!m.assign(A::Magic, {B::Menu, false}) && !m.assign(A::Magic, {B::LT, false}) && m == defaults, "Menu and the modifier keep a button");
@@ -1161,6 +1184,10 @@ void testSettings() {
     names.itemNames = true;
     check(sf::Settings::parse(names.write()).itemNames, "item names left on survive a write and a parse");
     check(!defaults.widescreen, "widescreen is off by default");
+    sf::Settings noMap;
+    noMap.miniMap = false;
+    check(defaults.miniMap && sf::Settings::parse("").miniMap && !sf::Settings::parse(noMap.write()).miniMap, "the minimap is on, and kept off once turned off");
+    check(sf::Rules::ours().miniMap && !sf::Rules::original().miniMap, "original mode has no minimap");
     sf::Settings wide;
     wide.widescreen = true;
     check(sf::Settings::parse(wide.write()).widescreen, "widescreen survives a write and a parse");
@@ -1169,7 +1196,17 @@ void testSettings() {
     check(sf::Settings::viewWidthFor(1280, 960, true) == 640 && sf::Settings::viewWidthFor(900, 1600, true) == 640,
           "the view is never narrower than the original's");
     check(sf::Settings::viewWidthFor(5120, 1440, true) == sf::Settings::kMaxViewWidth, "nor wider than the most");
+    check(sf::Settings::canvasScale(1920, 1080, 640) == 3 && sf::Settings::canvasScale(1920, 1080, 852) == 3,
+          "2.25 times the size is drawn at 3 and shrunk");
+    check(sf::Settings::canvasScale(1280, 960, 640) == 0 && sf::Settings::canvasScale(640, 480, 640) == 0 &&
+              sf::Settings::canvasScale(2560, 1440, 852) == 0,
+          "whole sizes are drawn straight to the screen");
+    check(sf::Settings::canvasScale(500, 400, 640) == 1, "a small window is shrunk from full size");
     check(defaults.autosave, "autosave in town is on by default");
+    check(defaults.damageNumbers, "damage numbers show by default");
+    sf::Settings quiet;
+    quiet.damageNumbers = false;
+    check(!sf::Settings::parse(quiet.write()).damageNumbers, "damage numbers turned off survive a write and a parse");
     sf::Settings noAutosave;
     noAutosave.autosave = false;
     check(!sf::Settings::parse(noAutosave.write()).autosave, "autosave turned off survives a write and a parse");
