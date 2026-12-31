@@ -183,6 +183,7 @@ void Game::loadScenario(const std::string& dir) {
     talkTarget_.reset();
     objectTarget_.reset();
     labels_.clear();
+    damageNumbers_.clear();
     // The original's scenario scripts name their area with SETCOMPASSES;
     // an open content pack's scenario names it with its title.
     if (!dir.empty() && data_->read(dir + "/scenario.txt") && !world_.control.title.empty()) showAreaName(world_.control.title);
@@ -1049,6 +1050,7 @@ void Game::tick() {
     if (messageTicks_ > 0) --messageTicks_;
     for (auto& l : labels_) --l.ticks;
     std::erase_if(labels_, [](const Label& l) { return l.ticks <= 0; });
+    tickDamageNumbers();
     checkTriggers();
     if (world_.pendingScenario) {
         const auto [number, entry] = *world_.pendingScenario;
@@ -1510,6 +1512,7 @@ void Game::strikePlayer(Actor& enemy, int slot) {
 
 void Game::hurtEnemy(Actor& enemy, int damage, bool bySpell, bool byPartner) {
     if (!enemy.alive()) return;
+    showDamage(enemy, damage, byPartner);
     enemy.hp -= damage;
     if (enemy.hp <= 0) {
         enemy.hp = 0;
@@ -1842,6 +1845,7 @@ void Game::renderMap() {
     renderRain();
     renderTransportGateName();
     if (worldOnly_) return;  // a save's picture
+    renderDamageNumbers();
     renderItemNames();
     // The panel and the magic bar are under the windows, as the exe
     // layers them (11 and 13 below 14).
@@ -2031,6 +2035,49 @@ void Game::renderHealthBars() {
         SDL_Rect fill{back.x + 1, back.y + 1, static_cast<int>(38 * std::clamp(static_cast<double>(a.hp) / a.maxHp, 0.0, 1.0)), 3};
         SDL_SetRenderDrawColor(renderer_, 200, 30, 30, 255);
         SDL_RenderFillRect(renderer_, &fill);
+    }
+}
+
+namespace {
+
+constexpr int kDamageTicks = kTicksPerSecond * 4 / 5;  // how long a damage number shows
+constexpr int kDamageLanes = 3;
+
+}  // namespace
+
+void Game::showDamage(const Actor& enemy, int damage, bool byPartner) {
+    if (!world_.rules.damageNumbers || !settings_.damageNumbers || damage <= 0) return;
+    // The middle lane, or the first one no recent number near here is in.
+    std::array<bool, kDamageLanes> taken{};
+    for (const auto& n : damageNumbers_) {
+        if (n.ticks < kDamageTicks / 2 && std::hypot(n.x - enemy.character.x, n.y - enemy.character.y) < 64) {
+            taken[static_cast<std::size_t>(n.lane)] = true;
+        }
+    }
+    const auto free = std::ranges::find(taken, false);
+    const int lane = free == taken.end() ? 0 : static_cast<int>(free - taken.begin());
+    damageNumbers_.push_back({enemy.character.x, enemy.character.y, damage, byPartner, lane});
+}
+
+void Game::tickDamageNumbers() {
+    for (auto& n : damageNumbers_) ++n.ticks;
+    std::erase_if(damageNumbers_, [](const DamageNumber& n) { return n.ticks >= kDamageTicks; });
+}
+
+// Pale gold for the hero's blows and spells, pale blue for the companion's.
+void Game::renderDamageNumbers() {
+    if (!settings_.damageNumbers) return;  // turned off while some still showed
+    static constexpr std::array<int, kDamageLanes> kLaneX{0, 36, -36};
+    for (const auto& n : damageNumbers_) {
+        int sx, sy;
+        worldToScreen(static_cast<int>(n.x), static_cast<int>(n.y), sx, sy);
+        // Just over the health bar; quick at first, then slowing down.
+        const double left = 1.0 - static_cast<double>(n.ticks) / kDamageTicks;
+        const SDL_FPoint at = onScreen(sx, sy - 100);
+        const int rise = 12 + static_cast<int>(20 * (1.0 - left * left));
+        const std::string text = std::to_string(n.amount);
+        drawText(renderer_, static_cast<int>(at.x) + kLaneX[static_cast<std::size_t>(n.lane)] - textWidth(text) / 2, static_cast<int>(at.y) - rise, text,
+                 n.byPartner ? SDL_Color{150, 205, 255, 255} : SDL_Color{255, 226, 130, 255});
     }
 }
 

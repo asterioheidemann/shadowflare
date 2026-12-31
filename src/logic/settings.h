@@ -80,6 +80,9 @@ struct Settings {
     // Ours: save on coming into a town (Rules::autosaveInTown). Original
     // mode never does.
     bool autosave = true;
+    // Ours: what each blow takes from a monster shows over it
+    // (Rules::damageNumbers). Original mode never does.
+    bool damageNumbers = true;
     // Ours: what a game controller's buttons do (the CONTROLLER BUTTONS
     // screen, src/game/pad_remap.cpp).
     PadBindings pad;

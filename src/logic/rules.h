@@ -34,6 +34,9 @@ struct Rules {
     // shows a monster's health only in its name under the pointer
     // (0x40ee70).
     bool healthBarsOverMonsters = true;
+    // How much each blow or spell takes from a monster rises over it
+    // (Settings::damageNumbers). The original only shows its MISS!!.
+    bool damageNumbers = true;
     // The scroll wheel zooms the world out, to half size (Settings::zoom).
     // The original always shows it at 640 x 480.
     bool zoomOut = true;
@@ -119,7 +122,7 @@ struct Rules {
                !dropQualityPerRoll && !missionsClearOnlyWhenTaken && !healthBarsOverMonsters && !zoomOut && !widescreen &&
                !outlineUnderPointer && !rightClickSells && !rightClickEquips && !rightClickStores &&
                !noEmptyGoldInWarehouse && !groundItemNames && !absorptionHeals && !spellsAimAtEnemy && !gameOverWindow &&
-               !autosaveInTown && !noCastWhileStunned && !compareItems && !stackItems;
+               !autosaveInTown && !noCastWhileStunned && !compareItems && !stackItems && !damageNumbers;
     }
     static Rules ours() { return {}; }
     static Rules original() {
@@ -145,6 +148,7 @@ struct Rules {
         r.noCastWhileStunned = false;
         r.compareItems = false;
         r.stackItems = false;
+        r.damageNumbers = false;
         return r;
     }
 };
