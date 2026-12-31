@@ -421,9 +421,9 @@ private:
     // open (Rules::rightClickStores).
     void storeFromBag(int index);
     void takeFromStorage(int index);
-    // The warehouse item under the pointer, whose box renderInventory
+    // The warehouse or shop item under the pointer, whose box renderHand
     // draws over both windows; set by renderShop each frame.
-    const Item* storageHover_ = nullptr;
+    const Item* shopHover_ = nullptr;
     void renderShop();
     bool drawShopPicture();
     void closeShop();
@@ -650,8 +650,9 @@ private:
     bool goldSplitEvent(const SDL_Event& event);
     void finishGoldSplit();
     void renderGoldSplit();
-    void renderItemPopup(const Item& item, int mx, int my, bool compare = false);
-    void renderHand();  // the item held, and the box of the warehouse's under the pointer
+    // `price`, a shop's for the item, goes under its name.
+    void renderItemPopup(const Item& item, int mx, int my, bool compare = false, std::optional<int> price = std::nullopt);
+    void renderHand();  // the item held, and the box of the warehouse's or shop's under the pointer
     // The colours the item and status windows write numbers in (0x405590):
     // plain, lowered by what is worn (red) and raised by it (tan).
     enum Tone { kPlain, kLowered, kRaised };

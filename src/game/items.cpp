@@ -1133,12 +1133,14 @@ void Game::renderSpecialButton(int mx, int my) {
 // kept on screen, edged in half-bright white, as the original shows it
 // (0x409160). Ours marks an item too high a level or broken in red on the
 // stats line, and with `compare` shows beside it the item it would replace,
-// and below what would get better (green) and worse (red) by wearing it.
-void Game::renderItemPopup(const Item& item, int mx, int my, bool compare) {
+// and below what would get better (green) and worse (red) by wearing it. A
+// shop's `price` is grey when there isn't the gold for it.
+void Game::renderItemPopup(const Item& item, int mx, int my, bool compare, std::optional<int> price) {
     constexpr std::size_t kLineLength = 50;
     constexpr int kLineStep = 13, kBoxGap = 3;
     // The windows' bottom edge: the belt is drawn later, and would cover it.
     constexpr int kBottom = kPanel.y + kPanel.h - 2;
+    constexpr SDL_Color kGold{255, 210, 80, 255}, kGrey{140, 135, 125, 255};
     constexpr SDL_Color kBonus{150, 200, 255, 255}, kBetter{120, 230, 120, 255}, kNote{160, 150, 130, 255};
     using Line = std::vector<std::pair<std::string, SDL_Color>>;
     struct Box {
@@ -1185,6 +1187,10 @@ void Game::renderItemPopup(const Item& item, int mx, int my, bool compare) {
 
     Box main;
     describe(main, item);
+    if (price) {
+        const Line cost{{std::format("{} gold{}", *price, item.count > 1 ? " each" : ""), *price > inventory_.gold() ? kGrey : kGold}};
+        main.lines.insert(main.lines.begin() + 1, cost);
+    }
     const auto comparison = compare && world_.rules.compareItems ? compareWithWorn(inventory_, item) : std::nullopt;
     if (!comparison) {
         measure(main);
@@ -1288,9 +1294,12 @@ void Game::renderHand() {
     const int mx = mouse.x, my = mouse.y;
     // The warehouse's item under the pointer gets the same box as the
     // bag's (0x409000, 0x4090b0 call 0x409160 as the bag does), drawn here
-    // so the item window doesn't cover it.
-    if (storageHover_ && !hand_ && storageOpen()) renderItemPopup(*storageHover_, mx, my, true);
-    storageHover_ = nullptr;
+    // so the item window doesn't cover it. A shop's has its price too.
+    if (shopHover_ && !hand_ && openShop_) {
+        const auto price = storageOpen() ? std::nullopt : std::optional(buyPrice(*shopHover_, modifierPrices_));
+        renderItemPopup(*shopHover_, mx, my, true, price);
+    }
+    shopHover_ = nullptr;
     if (hand_) {
         const int w = hand_->def->width * kCell, h = hand_->def->height * kCell;
         drawItemPicture(*hand_->def, {mx - w / 2, my - h / 2, w, h});
