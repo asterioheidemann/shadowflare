@@ -546,6 +546,18 @@ private:
     void hurtPlayer(int damage, bool magic = false, Actor* attacker = nullptr, bool flinch = true);
     std::optional<std::size_t> enemyAt(float screenX, float screenY) const;
     void renderHealthBars();
+    // Ours, Rules::damageNumbers: what a blow took from a monster, rising
+    // from where it stood and gone in under a second.
+    struct DamageNumber {
+        double x, y;  // world units
+        int amount;
+        bool byPartner;
+        int lane;       // which of three side by side, so quick blows don't cover each other
+        int ticks = 0;  // since the blow
+    };
+    void showDamage(const Actor& enemy, int damage, bool byPartner);
+    void tickDamageNumbers();
+    void renderDamageNumbers();
     void renderMap();
     void renderChips(int camX, int camY);
     void drawObject(const MapObject& o, bool shadows, int camX, int camY, int shadowAlpha);
@@ -1118,7 +1130,7 @@ private:
     enum class OptionsTab { Settings, Debug, Count };
     enum class OptionRow {
         ScreenMode, SeeThroughPlayer, SeeThroughShadows, Darkness, SaveImage, ClickRange, ClickSize, ClickPriority,
-        EffectVolume, MusicVolume, OriginalMode, Autosave, Widescreen, Controller, Art, MissionList, Map, Help, SaveAndTitle, SaveAndExit, Exit, Back,
+        EffectVolume, MusicVolume, OriginalMode, Autosave, DamageNumbers, Widescreen, Controller, Art, MissionList, Map, Help, SaveAndTitle, SaveAndExit, Exit, Back,
         // Debug tab.
         XpRate, Luck, GoldRate, UnlockGates, UnlockStorage, UnlockMagic, NoClip, InvincibleCompanion, ShowFps
     };
@@ -1348,6 +1360,7 @@ private:
     std::optional<std::size_t> talkTarget_;                // a person the player is walking up to
     std::optional<std::size_t> objectTarget_;              // a map object likewise, in world_.control.placements
     std::vector<Label> labels_;
+    std::vector<DamageNumber> damageNumbers_;
     int playerHp_ = 0;
     // The hero's point on the attribute disc (player +0x74), which their
     // own element levels come from; the medicines move it (0x44fd10).

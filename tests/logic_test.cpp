@@ -983,6 +983,7 @@ void testMagic() {
           "Explosion's level is a switchable fix");
     check(sf::Rules::ours().healthBarsOverMonsters && !sf::Rules::original().healthBarsOverMonsters,
           "health bars over monsters are ours alone");
+    check(sf::Rules::ours().damageNumbers && !sf::Rules::original().damageNumbers, "damage numbers are ours alone");
     check(sf::Rules::ours().zoomOut && !sf::Rules::original().zoomOut, "original mode keeps the world at full size");
     check(sf::Rules::ours().widescreen && !sf::Rules::original().widescreen, "original mode keeps the view at 640 wide");
     check(sf::Rules::ours().outlineUnderPointer && !sf::Rules::original().outlineUnderPointer,
@@ -1188,6 +1189,10 @@ void testSettings() {
           "whole sizes are drawn straight to the screen");
     check(sf::Settings::canvasScale(500, 400, 640) == 1, "a small window is shrunk from full size");
     check(defaults.autosave, "autosave in town is on by default");
+    check(defaults.damageNumbers, "damage numbers show by default");
+    sf::Settings quiet;
+    quiet.damageNumbers = false;
+    check(!sf::Settings::parse(quiet.write()).damageNumbers, "damage numbers turned off survive a write and a parse");
     sf::Settings noAutosave;
     noAutosave.autosave = false;
     check(!sf::Settings::parse(noAutosave.write()).autosave, "autosave turned off survives a write and a parse");

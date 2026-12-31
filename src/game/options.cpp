@@ -74,7 +74,7 @@ std::vector<Game::OptionRow> Game::optionRows() const {
     rows.insert(rows.end(), {R::SeeThroughPlayer, R::SeeThroughShadows, R::Darkness, R::SaveImage,  //
                              R::ClickRange, R::ClickSize, R::ClickPriority,                         //
                              R::EffectVolume, R::MusicVolume,                                       //
-                             R::OriginalMode, R::Autosave, R::Controller});
+                             R::OriginalMode, R::Autosave, R::DamageNumbers, R::Controller});
     if (optionsInGame_) {
         rows.insert(rows.end(), {R::MissionList, R::Map, R::Help, R::SaveAndTitle, R::SaveAndExit});
         // Ours: quits without saving. The original's menu has no such row,
@@ -97,6 +97,7 @@ bool Game::optionEnabled(OptionRow row) const {
         case OptionRow::ClickSize: return settings_.clickRange;
         // Ours, so original mode turns it off.
         case OptionRow::Autosave:
+        case OptionRow::DamageNumbers:
         case OptionRow::Widescreen: return !originalMode();
         // Cheats are ours, so original mode turns them off.
         case OptionRow::XpRate:
@@ -139,6 +140,7 @@ const char* Game::optionLabel(OptionRow row) {
         case OptionRow::MusicVolume: return "BGM Volume";
         case OptionRow::OriginalMode: return "Original Mode";
         case OptionRow::Autosave: return "Autosave in Town";
+        case OptionRow::DamageNumbers: return "Damage Numbers";
         case OptionRow::Widescreen: return "Widescreen";
         case OptionRow::Controller: return "Controller Buttons";
         case OptionRow::Art: return "Art";
@@ -178,6 +180,7 @@ const char* Game::optionGroup(OptionRow row) {
         case OptionRow::MusicVolume: return "Sound";
         case OptionRow::OriginalMode:
         case OptionRow::Autosave:
+        case OptionRow::DamageNumbers:
         case OptionRow::Controller: return "Game";
         case OptionRow::XpRate:
         case OptionRow::Luck:
@@ -220,6 +223,7 @@ std::vector<std::string> Game::optionChoices(OptionRow row, int& chosen) const {
         case OptionRow::InvincibleCompanion: return onOff(invincibleCompanion());
         case OptionRow::ShowFps: return onOff(settings_.showFps);
         case OptionRow::Autosave: return onOff(settings_.autosave && !originalMode());
+        case OptionRow::DamageNumbers: return onOff(settings_.damageNumbers && !originalMode());
         case OptionRow::Widescreen: return onOff(settings_.widescreen && !originalMode());
         case OptionRow::Art:
             chosen = ourArt() ? 1 : 0;
@@ -522,6 +526,7 @@ void Game::setOption(OptionRow row, int index) {
         case OptionRow::InvincibleCompanion: settings_.invincibleCompanion = index == 0; break;
         case OptionRow::ShowFps: settings_.showFps = index == 0; break;
         case OptionRow::Autosave: settings_.autosave = index == 0; break;
+        case OptionRow::DamageNumbers: settings_.damageNumbers = index == 0; break;
         case OptionRow::Widescreen:
             if (settings_.widescreen == (index == 0)) break;
             settings_.widescreen = index == 0;
