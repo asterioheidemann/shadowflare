@@ -106,6 +106,7 @@ void Game::loadMap(std::size_t index, const std::string& scenarioDir) {
     if (partner_) partnerHpCarried_ = partner_->state == Partner::State::Dead ? 0 : partner_->hp;
     partner_.reset();
     clearSpells();
+    before_.forget();
     loadMapLayers(index);
     if (!world_.map) return;
     if (!scenarioDir.empty()) {
@@ -644,6 +645,26 @@ SDL_FPoint Game::onScreen(double px, double py) const {
     return {static_cast<float>((px - std::floor(cameraX_)) * z), static_cast<float>((py - std::floor(cameraY_)) * z)};
 }
 
+Game::AsShown::AsShown(Game& game) : game_(game), cameraX_(game.cameraX_), cameraY_(game.cameraY_) {
+    Character* hero = game.player_ ? &*game.player_ : nullptr;
+    Character* partner = game.partner_ ? &game.partner_->character : nullptr;
+    int realX = 0, realY = 0;
+    if (hero) worldToScreen(static_cast<int>(hero->x), static_cast<int>(hero->y), realX, realY);
+    spots_.emplace(game.before_, game.world_, hero, partner, game.frameAt_);
+    if (!hero) return;
+    // The view goes with the hero to the pixel, so they keep their place on
+    // the screen and the map moves smoothly under them.
+    int x, y;
+    worldToScreen(static_cast<int>(hero->x), static_cast<int>(hero->y), x, y);
+    game.cameraX_ += x - realX;
+    game.cameraY_ += y - realY;
+}
+
+Game::AsShown::~AsShown() {
+    game_.cameraX_ = cameraX_;
+    game_.cameraY_ = cameraY_;
+}
+
 SDL_Texture* Game::worldTexture() {
     const int w = viewWidth(), h = viewHeight();
     if (!worldTexture_ || worldTextureW_ != w || worldTextureH_ != h) {
@@ -875,8 +896,15 @@ void Game::handleEvent(const SDL_Event& event) {
                 break;
             }
             if (event.button.button == SDL_BUTTON_RIGHT && world_.map && player_) {
+                // Both as the frame clicked on showed them.
                 double aimX, aimY;
-                screenToWorld(pixelX(event.button.x), pixelY(event.button.y), aimX, aimY);
+                ClickTarget under, enemyUnder;
+                {
+                    const AsShown shown(*this);
+                    screenToWorld(pixelX(event.button.x), pixelY(event.button.y), aimX, aimY);
+                    under = clickTarget(static_cast<float>(event.button.x), static_cast<float>(event.button.y), ~0u);
+                    enemyUnder = clickTarget(static_cast<float>(event.button.x), static_cast<float>(event.button.y), 1u << Settings::kEnemy);
+                }
                 // A Warrior holding the left button combos (or spins) with
                 // the right whatever spell is chosen (0x448740); with the
                 // attack chosen (F9) the right button alone does (0x441c00).
@@ -884,22 +912,18 @@ void Game::handleEvent(const SDL_Event& event) {
                 } else if (spells_.knows(spells_.selected)) {
                     // The right button casts the chosen spell at the cursor,
                     // or with ours at the monster under it.
-                    double wx, wy;
-                    screenToWorld(pixelX(event.button.x), pixelY(event.button.y), wx, wy);
+                    double wx = aimX, wy = aimY;
                     std::optional<std::size_t> enemy;
-                    if (world_.rules.spellsAimAtEnemy) {
-                        if (const auto target = clickTarget(event.button.x, event.button.y, ~0u); target.kind == Settings::kEnemy) {
-                            enemy = target.index;
-                            wx = world_.actors[target.index].character.x;
-                            wy = world_.actors[target.index].character.y;
-                        }
+                    if (world_.rules.spellsAimAtEnemy && under.kind == Settings::kEnemy) {
+                        enemy = under.index;
+                        wx = world_.actors[under.index].character.x;
+                        wy = world_.actors[under.index].character.y;
                     }
                     startCast(wx, wy, enemy);
                 } else if (startCombo(aimX, aimY)) {
-                } else if (const auto target = clickTarget(static_cast<float>(event.button.x), static_cast<float>(event.button.y), 1u << Settings::kEnemy);
-                           target.kind == Settings::kEnemy) {
+                } else if (enemyUnder.kind == Settings::kEnemy) {
                     // With the attack chosen (F9) it strikes the monster under it.
-                    attackTarget_ = target.index;
+                    attackTarget_ = enemyUnder.index;
                     talkTarget_.reset();
                     objectTarget_.reset();
                 }
@@ -908,7 +932,10 @@ void Game::handleEvent(const SDL_Event& event) {
                 mouseHeld_ = true;
                 // Clicking a person walks up to them to talk, unless
                 // something nearer the front of the click priority is there.
-                const auto target = clickTarget(static_cast<float>(event.button.x), static_cast<float>(event.button.y), ~0u);
+                const auto target = [&] {
+                    const AsShown shown(*this);
+                    return clickTarget(static_cast<float>(event.button.x), static_cast<float>(event.button.y), ~0u);
+                }();
                 if (target.kind == Settings::kPerson && applyTalkRequest(TalkRequest::talkTo(target.index))) {
                     mouseHeld_ = false;
                 } else if (target.kind == Settings::kObject && applyTalkRequest(TalkRequest::useObject(target.index))) {
@@ -980,6 +1007,9 @@ Game::ClickTarget Game::clickTarget(float screenX, float screenY, unsigned kinds
 
 void Game::tick() {
     const DeliverAfter deliver{*this};
+    // On every tick, the ones the world waits through too, so whoever was on
+    // the way somewhere gets there.
+    before_.remember(world_, player_ ? &*player_ : nullptr, partner_ ? &partner_->character : nullptr);
     ++ticks_;
     tickMusic();
     tickPad();
@@ -1642,6 +1672,8 @@ void Game::render(double interpolation) {
 void Game::renderFrame(double interpolation) {
     movePadPointer();
     deliverEvents();  // anything from outside a tick or event (the command line's set-up)
+    frameAt_ = world_.rules.smoothMotion ? interpolation : 1;
+    const AsShown shown(*this);
     hoverOn_ = false;
     if (visual_ && !menuOpen_ && !optionsOpen_) {
         // A story picture covers the game while it shows (0x417bd0).

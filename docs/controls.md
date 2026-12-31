@@ -149,6 +149,14 @@ view. For scripted runs, `--widescreen` turns it on and `--window <w>x<h>`
 sets the window's size; `--click` and `--pointer` then count from the left
 of the wide view.
 
+Also ours (`smoothMotion`): the world moves 20 times a second, and the
+frames drawn in between show the hero, the companion, people, monsters,
+spells and shots part of the way there (`src/world/in_between.h`), with
+the view following the hero, so walking and scrolling are smooth. It costs
+a picture up to a twentieth of a second behind the rules and changes
+nothing else: speeds, blows, rolls and saves are the same. Animations keep
+their own frames. Original mode moves in the original's small jumps.
+
 When the window is not a whole number of times the view's size (1080p is
 2.25 times), a frame is drawn at the next whole number (3 times) and shrunk
 smoothly onto the window (`Game::canvas`), so every pixel of the art comes
