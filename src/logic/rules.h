@@ -113,12 +113,18 @@ struct Rules {
     // stacks only up to 10,000 (0x466e10).
     bool stackItems = true;
 
+    // Frames drawn between two ticks show everyone, and the view, part of
+    // the way there (world/in_between.h). The original draws one frame a
+    // tick, so everything moves in small jumps.
+    bool smoothMotion = true;
+
     bool originalMode() const {
         return !shieldsCostTheirOwnMp && !partnerStatusShowsMagicEvasion && !explosionUsesItsOwnLevel &&
                !dropQualityPerRoll && !missionsClearOnlyWhenTaken && !healthBarsOverMonsters && !zoomOut && !widescreen &&
                !outlineUnderPointer && !rightClickSells && !rightClickEquips && !rightClickStores &&
                !noEmptyGoldInWarehouse && !groundItemNames && !absorptionHeals && !spellsAimAtEnemy && !gameOverWindow &&
-               !autosaveInTown && !noCastWhileStunned && !compareItems && !stackItems;
+               !autosaveInTown && !noCastWhileStunned && !compareItems && !stackItems &&
+               !smoothMotion;
     }
     static Rules ours() { return {}; }
     static Rules original() {
@@ -144,6 +150,7 @@ struct Rules {
         r.noCastWhileStunned = false;
         r.compareItems = false;
         r.stackItems = false;
+        r.smoothMotion = false;
         return r;
     }
 };

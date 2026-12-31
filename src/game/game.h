@@ -46,6 +46,7 @@
 #include "formats/scenario.h"
 #include "formats/scenario_script.h"
 #include "formats/warp_gates.h"
+#include "world/in_between.h"
 #include "world/map.h"
 #include "world/world.h"
 #include "world/world_events.h"
@@ -488,6 +489,21 @@ private:
     // out the same size and still sharp. Null when it is not needed.
     SDL_Texture* canvas();
     void renderFrame(double interpolation);  // all of a frame but showing it
+    // While it lives, everyone stands where the last frame showed them
+    // (InBetween), and the view with the hero: for drawing, and for what a
+    // click on that frame meant. Nothing may move while it does.
+    class AsShown {
+    public:
+        explicit AsShown(Game& game);
+        ~AsShown();
+        AsShown(const AsShown&) = delete;
+        AsShown& operator=(const AsShown&) = delete;
+
+    private:
+        Game& game_;
+        double cameraX_, cameraY_;
+        std::optional<InBetween::Shown> spots_;
+    };
     // While it lives, drawing and the pointer (pointerPosition, mouseAt)
     // are in the coordinates of a window that starts at `x`.
     class Placed {
@@ -1595,6 +1611,8 @@ private:
     int shotWidth_ = 0, shotHeight_ = 0;  // the view's size while the area map's picture is drawn (else 0)
 
     double cameraX_ = 0, cameraY_ = 0;  // top-left of the view, in map pixels
+    InBetween before_;       // where everyone was before the last tick
+    double frameAt_ = 1;     // how far from there to now the last frame was
     std::uint64_t ticks_ = 0;
     bool quit_ = false;
     bool menuOpen_ = false;

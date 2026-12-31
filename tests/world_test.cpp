@@ -9,6 +9,7 @@
 
 #include "platform/filesystem.h"
 #include "world/character.h"
+#include "world/in_between.h"
 #include "world/map.h"
 #include "world/world.h"
 #include "world/world_events.h"
@@ -135,6 +136,60 @@ void testWorld(const sf::FileSystem& content, const sf::CharacterModel& model) {
     check(world.findEffect(effect) != nullptr && world.findEffect(effect)->life == 16, "an effect with no animation lasts 16 ticks");
 }
 
+// Frames between two ticks show everyone part of the way, and the world
+// itself is left exactly as it was.
+void testInBetween(const sf::CharacterModel& model) {
+    using sf::InBetween;
+    using Spot = InBetween::Spot;
+    check(InBetween::between({0, 0, 0}, {30, -20, 8}, 0.5, 400) == Spot{15, -10, 4}, "halfway through a tick is halfway there");
+    check(InBetween::between({0, 0, 0}, {30, 0, 0}, 0, 400) == Spot{0, 0, 0}, "a tick's first frame shows where they were");
+    check(InBetween::between({0, 0, 0}, {30, 0, 0}, 1, 400) == Spot{30, 0, 0}, "its end shows where they are");
+    check(InBetween::between({0, 0, 0}, {0, 401, 0}, 0.5, 400) == Spot{0, 401, 0}, "someone put elsewhere does not slide there");
+
+    sf::World world;
+    sf::Character hero(&model), partner(&model);
+    hero.x = hero.y = 1000;
+    partner.x = partner.y = 900;
+    sf::ScenarioControl::Placement p;
+    p.group = sf::ScenarioControl::Group::Enemy;
+    world.actors.emplace_back(p, sf::Character(&model));
+    world.actors[0].character.x = 500;
+    auto effect = [&](int id, double x) -> sf::Effect& {
+        sf::Effect& e = world.effects.emplace_back();
+        e.id = id;
+        e.x = x;
+        return e;
+    };
+    effect(1, 100);
+    InBetween before;
+    before.remember(world, &hero, &partner);
+    const double heroX = 1000 + 100.0 / 3;  // nothing a frame's sums give back exactly
+    hero.x = heroX;
+    partner.x += 5000;
+    world.actors[0].character.x += 40;
+    world.effects.clear();
+    effect(2, heroX).followsPlayer = true;  // new, and on the hero
+    effect(1, 300);
+    effect(3, 70);  // new, and on its own
+    {
+        const InBetween::Shown shown(before, world, &hero, &partner, 0.25);
+        check(std::abs(hero.x - (1000 + 25.0 / 3)) < 1e-9 && hero.y == 1000, "the hero is shown a quarter of the way");
+        check(partner.x == 5900, "a companion called back is shown there at once");
+        check(world.actors[0].character.x == 510, "a monster is shown a quarter of the way");
+        check(std::abs(world.effects[0].x - hero.x) < 1e-9, "a glow on the hero stays on them as it appears");
+        check(world.effects[1].x == 150, "a missile is found by its id");
+        check(world.effects[2].x == 70, "a new one shows where it is");
+    }
+    check(hero.x == heroX && partner.x == 5900 && world.actors[0].character.x == 540 && world.effects[0].x == heroX &&
+              world.effects[1].x == 300 && world.effects[2].x == 70,
+          "everyone is back exactly where they were");
+    before.forget();
+    {
+        const InBetween::Shown shown(before, world, &hero, &partner, 0.25);
+        check(hero.x == heroX, "on another map nobody slides in from the last one");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -156,6 +211,7 @@ int main() {
         hero.faceTowards(1, 0);
         check(hero.direction != 0, "the hero turns");
         testWorld(content, *model);
+        testInBetween(*model);
     }
     sf::WorldEvents events;
     check(events.empty(), "no events to begin with");
