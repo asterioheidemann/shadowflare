@@ -50,15 +50,18 @@ places of its own and gold stacks up to 10,000.
 What a click picks when things overlap is set by Click Priority in the
 Settings Menu, and how far from the cursor it reaches by Click Range.
 
-Pointing at a weapon, armour or accessory in the bag or a warehouse also
-shows, beside its box, the one worn now that it would replace, and under
+Pointing at a weapon, armour or accessory in the bag, a warehouse or a shop
+also shows, beside its box, the one worn now that it would replace, and under
 its own description what wearing it would change: green for better, red for
 worse. The changes are counted as the game counts what is worn, so a broken
 item gives nothing and a two-handed weapon loses the shield's bonuses. With
 all four accessory places taken it is compared with the first, the one a
 right click replaces; with the slot empty there is nothing to compare.
 Nothing is compared while either item is unidentified. That is ours
-(`compareItems`); original mode shows only the item's own box. In both
+(`compareItems`); original mode shows only the item's own box. A shop's
+goods show the same description as an item in the bag, with the price under
+the name, grey when there isn't the gold for it; in original mode, only the
+name and price. In both
 modes the box takes as many lines as the item's bonuses need
 (`src/logic/item_info.cpp`).
 

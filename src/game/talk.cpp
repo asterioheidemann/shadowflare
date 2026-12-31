@@ -83,7 +83,11 @@ public:
         for (const auto& g : goods->second) {
             const ItemDef* def = g_.items_.find(g.cls, g.code);
             if (!def) continue;
-            for (int k = 0; k < g.count; ++k) stock.add(Item::make(def, g_.world_.random));
+            for (int k = 0; k < g.count; ++k) {
+                Item item = Item::make(def, g_.world_.random);
+                item.unidentified = false;  // as the original's goods (stockShop)
+                stock.add(item);
+            }
         }
     }
     void trade(int shop) override { g_.openTrade(shop); }
@@ -827,11 +831,12 @@ void Game::renderShop() {
         drawItemCount(g.item, r);
         if (inside(r, mx, my)) hover = &g.item;
     }
-    // What the item under the mouse costs, or what the held one sells for,
-    // in a box by the mouse.
+    // What the held item sells for, in a box by the mouse. The one under the
+    // mouse gets its whole description, in a shop with what it costs (drawn
+    // by renderHand); original mode's shop gives only its name and price.
     std::vector<std::pair<std::string, SDL_Color>> lines;
-    if (storageOpen()) {
-        storageHover_ = hover;
+    if (storageOpen() || (world_.rules.compareItems && hover && !hand_)) {
+        shopHover_ = hover;
     } else if (hand_ && inside(kShopPanel, mx, my)) {
         if (hand_->def->quality == 3 || hand_->def->isGold()) {
             lines.emplace_back("Not for sale", kGrey);

@@ -346,7 +346,7 @@ with none of our fixes; it is off by default. Each fix is a switch in
 | `rightClickStores` | with a warehouse open, a right click moves an item between the bag and the warehouse | it uses a consumable; items are moved by picking them up ([controls.md](controls.md#mouse)) |
 | `stackItems` | consumables stack up to 99 in a place, gold up to 999,999 | each consumable takes a place of its own, gold stacks up to 10,000 ([controls.md](controls.md#mouse)) |
 | `rightClickSells` | a right click on a bag item while a shop is open sells it | it uses the item; selling means dropping it on the shop ([controls.md](controls.md#mouse)) |
-| `compareItems` | an item in the bag or a warehouse is compared with the worn one it would replace | its box only describes the item ([controls.md](controls.md#mouse)) |
+| `compareItems` | an item in the bag, a warehouse or a shop is compared with the worn one it would replace, and a shop describes its goods in full | the box only describes the item, and in a shop gives only its name and price ([controls.md](controls.md#mouse)) |
 | `noCastWhileStunned` | a hero held in a stun cannot start a spell | a spell cast during the stun leaves the hero frozen when it ends: no walking, no casting |
 
 Data the engine used to misread, such as the monster stat words, is
